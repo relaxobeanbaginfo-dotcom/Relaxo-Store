@@ -866,3 +866,9 @@ legend { font-size: 1.1rem; font-weight: 700; }
 @media (max-width: 760px) { .mini-cart { width: 64px; } .mc-top { font-size: 0.68rem; padding: 7px 3px 5px; } .mc-total { font-size: 0.7rem; } }
 .stepper #qty { width: 100%; }
 @media (min-width: 761px) { .mini-cart { top: auto; bottom: 84px; transform: none; } }
+@media (max-width: 760px) {
+  .mini-cart { top: auto; bottom: 76px; left: 12px; right: auto; transform: none; width: auto; display: flex; border-radius: 22px; }
+  .mc-top { display: flex; align-items: center; gap: 6px; padding: 8px 10px 8px 12px; font-size: 0.78rem; }
+  .mc-top svg { width: 18px; height: 18px; }
+  .mc-total { display: flex; align-items: center; padding: 8px 12px; font-size: 0.78rem; }
+}
