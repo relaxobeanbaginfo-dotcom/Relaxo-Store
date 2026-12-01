@@ -1,6 +1,6 @@
 /* Relaxo demo service worker: caches the app shell so the store opens offline.
    Live data is not cached. Bump CACHE when shell files change. */
-const CACHE = 'relaxo-demo-v9';
+const CACHE = 'relaxo-demo-v10';
 const SHELL = ['./', 'index.html', 'styles.css', 'data.js', 'app.js', 'admin.js', 'manifest.json', 'logo.jpg',
   'icons/icon-192.png', 'icons/icon-512.png'];
 
