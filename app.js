@@ -1,0 +1,1287 @@
+/* Relaxo demo storefront. Sample data only. All state is kept in this browser (localStorage). */
+(function () {
+  const ROOMS = [
+    { label: 'All', tag: '' }, { label: 'Lounge', tag: 'lounge' }, { label: 'Reading corner', tag: 'reading' },
+    { label: 'Gaming room', tag: 'gaming' }, { label: 'Kids room', tag: 'kids' }, { label: 'Office', tag: 'office' },
+  ];
+
+  'use strict';
+
+  const R = window.RELAXO_DATA;
+  const KEY = 'relaxo-demo-v1';
+  const $ = (s, r) => (r || document).querySelector(s);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const money = (n) => '৳ ' + Math.round(n).toLocaleString('en-US');
+  const today = () => new Date().toISOString().slice(0, 10);
+  const qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== '' && v != null && v !== false)).toString();
+  const PAY = { cod: 'Cash on delivery', bkash: 'bKash (test)', nagad: 'Nagad (test)', card: 'Card (test)', po: 'Purchase order' };
+
+  let deferredInstall = null;
+  let chatOpen = false;
+  let flash = '';
+
+  /* ---------- storage ---------- */
+  const DEFAULT_SLIDES = [
+    { kicker: 'New arrival', title: 'Classic bean bags', text: 'Soft, deep and made for long evenings.', cta: 'Shop classic', link: '#/shop?tag=classic', bg: '#1D2B4F', kind: 'classic', image: '' },
+    { kicker: 'Gaming room', title: 'Sit back. Play longer.', text: 'Tall back support for long sessions.', cta: 'Shop gaming', link: '#/shop?tag=gaming', bg: '#3E6B5C', kind: 'gaming', image: '' },
+    { kicker: 'Bundle offer', title: 'Save 10% on bundles', text: 'Bean bag, cover and refill together.', cta: 'View bundles', link: '#/bundles', bg: '#F2A93B', kind: 'lounge', image: '' },
+  ];
+  function defaultSite() {
+    return {
+      offer: 'Free delivery inside Dhaka (sample offer)', note: 'Demo store: no real orders',
+      about: 'Comfort is not a luxury. Relaxo bean bags are made for long evenings, reading corners and family rooms. Sample text until the owner approves copy.',
+      address: 'Malancho, Keraniganj, Dhaka', phone: '01873990004', email: 'relaxobeanbag@gmail.com', facebook: 'https://www.facebook.com/share/1DvjqELtTZ/', whatsapp: '8801873990004',
+      slides: JSON.parse(JSON.stringify(DEFAULT_SLIDES)),
+      show: { categories: true, best: true, all: true, trust: true, business: true },
+      chatOnline: true, chatGreeting: 'Hi! Ask us anything about bean bags, delivery or your order.',
+    };
+  }
+  function returnPolicyDraft(st) {
+    const r = st.returns;
+    if (!r.on) return `${st.businessName} does not accept returns or exchanges, except when an item arrives damaged or is not what you ordered. In that case, contact us on the day of delivery with your order number and photos, and we will arrange a replacement.`;
+    return [
+      `You can ask to return or exchange an item within ${r.days} day${r.days == 1 ? '' : 's'} of delivery.`,
+      'The item must be unused, clean, with all parts and the original packaging.',
+      'Damaged or wrong items: tell us on the day of delivery with photos, and we will replace them at no cost.',
+      `Return delivery is paid by ${r.shipPaidBy === 'Relaxo' ? st.businessName : r.shipPaidBy === 'Depends' ? 'the customer, unless the item was damaged or wrong' : 'the customer'}.`,
+      `Approved refunds are given as ${String(r.refund || 'store credit').toLowerCase()}.`,
+      'Custom or made-to-order items, and items bought on clearance, cannot be returned unless they arrive damaged.',
+      'To start a return, use the Returns page or call us with your order number.',
+    ].join('\n\n');
+  }
+  function defaultSettings(s) {
+    const st = {
+      businessName: 'Relaxo Bean Bag',
+      zones: (s && s.shipping ? s.shipping : [{ zone: 'Dhaka', fee: 60, eta: '1 day' }, { zone: 'Outside Dhaka', fee: 120, eta: '2–3 days' }]).map((z) => ({ zone: z.zone === 'Dhaka' ? 'Inside Dhaka' : z.zone, fee: z.fee, eta: z.eta })),
+      freeOver: 0, codFee: (s && s.codFee) || 0, pickup: false,
+      returns: { on: true, days: 1, refund: 'Store credit', shipPaidBy: 'Customer', policy: '' },
+      pay: {
+        cod: { on: true },
+        bkash: { on: true, number: '', type: 'Personal' },
+        nagad: { on: true, number: '', type: 'Personal' },
+        rocket: { on: true, number: '', type: 'Personal' },
+        advanceOutside: 0,
+      },
+      wholesale: { on: true, minQty: 10, pct: 5 },
+      loyalty: { on: true, earnPer100: 1, pointValue: 0.5, minRedeem: 100 },
+      gift: { on: true, amounts: [1000, 2000, 5000] },
+      steadfast: { on: false, connected: false, keyHint: '', testedAt: '' },
+    };
+    st.returns.policy = returnPolicyDraft(st);
+    return st;
+  }
+  function migrate(s) {
+    if (!s.settings) s.settings = defaultSettings(s);
+    if (s.staff && s.staff[0] && s.staff[0].name === 'Sample owner') Object.assign(s.staff[0], { name: 'Nazmul Hasan', email: 'relaxobeanbaginfo@gmail.com' });
+    if (s.site && s.site.phone === '01000-000000') Object.assign(s.site, { address: 'Malancho, Keraniganj, Dhaka', phone: '01873990004', email: 'relaxobeanbag@gmail.com', facebook: 'https://www.facebook.com/share/1DvjqELtTZ/', whatsapp: '8801873990004' });
+    if (!s.categories) s.categories = JSON.parse(JSON.stringify(R.CATEGORIES));
+    if (!s.site) s.site = defaultSite();
+    const d = defaultSite();
+    Object.keys(d).forEach((k) => { if (s.site[k] === undefined) s.site[k] = d[k]; });
+    if (!s.chatMeta) s.chatMeta = {};
+    return s;
+  }
+  function load() {
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY));
+      if (s && s.version === 1 && Array.isArray(s.products)) return migrate(s);
+    } catch (e) { /* fall through to fresh sample data */ }
+    return reset();
+  }
+  function reset() { const s = migrate(R.seed()); localStorage.setItem(KEY, JSON.stringify(s)); return s; }
+  let state = load();
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch (e) { toast('Storage is full. Use smaller photos or remove some. The live store saves photos on the server instead.'); return false; }
+  }
+  function replaceState(s) { state = migrate(s); save(); render(); }
+  function track(name, params) {
+    state.events.push({ name, params: params || {}, at: new Date().toISOString() });
+    if (state.events.length > 2000) state.events.splice(0, state.events.length - 2000);
+  }
+  function queueEmail(key, to, subject) {
+    const t = state.emailTemplates.find((x) => x.key === key);
+    if (!t || !t.enabled) return;
+    state.emailLog.unshift({ at: new Date().toISOString(), template: t.name, to, subject, status: 'Simulated (not sent)' });
+    state.emailLog = state.emailLog.slice(0, 200);
+  }
+  function fireWebhook(event, payload) {
+    state.webhooks.filter((w) => w.active && (w.event === event || w.event === '*')).forEach((w) => {
+      state.webhookLog.unshift({ at: new Date().toISOString(), url: w.url, event, status: 'Simulated (not sent)', payload: JSON.stringify(payload) });
+    });
+    state.webhookLog = state.webhookLog.slice(0, 200);
+  }
+  function toast(msg) {
+    const t = $('#toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => t.classList.remove('show'), 3000);
+  }
+  function setMeta(title, desc) {
+    document.title = title;
+    let m = document.querySelector('meta[name=description]');
+    if (!m) { m = document.createElement('meta'); m.name = 'description'; document.head.appendChild(m); }
+    m.content = desc || '';
+  }
+  function hashParams() {
+    const i = location.hash.indexOf('?');
+    return new URLSearchParams(i >= 0 ? location.hash.slice(i + 1) : '');
+  }
+
+  /* ---------- catalog and cart helpers ---------- */
+  const productBySlug = (slug) => state.products.find((p) => p.slug === slug);
+  const productById = (id) => state.products.find((p) => p.id === id);
+  const stockOf = (p) => p.variants.reduce((a, v) => a + v.stock, 0);
+  const variantOf = (p, vid) => p.variants.find((v) => v.id === vid) || p.variants[0];
+  const catName = (slug) => (state.categories.find((c) => c.slug === slug) || { name: 'All products' }).name;
+  const ST = () => state.settings;
+  const isBusiness = () => !!(ST().wholesale.on && state.account.business && !state.account.pending);
+  const unitPrice = (p, qty) => (isBusiness() && qty >= ST().wholesale.minQty ? Math.round(p.price * (1 - ST().wholesale.pct / 100)) : p.price);
+  const MANUAL = { bkash: 'bKash', nagad: 'Nagad', rocket: 'Rocket' };
+  const payOptions = () => [['cod', 'Cash on delivery'], ...Object.keys(MANUAL).map((k) => [k, MANUAL[k]])].filter(([k]) => ST().pay[k] && ST().pay[k].on && (k === 'cod' || ST().pay[k].number));
+  const reviewsFor = (pid) => state.reviews.filter((r) => r.productId === pid && r.status === 'approved');
+  const starText = (r) => '★'.repeat(r) + '☆'.repeat(5 - r);
+
+  function addToCart(pid, vid, qty) {
+    const p = productById(pid);
+    if (!p) return;
+    const v = variantOf(p, vid);
+    if (v.stock <= 0) return toast('That option is out of stock.');
+    const line = state.cart.find((l) => l.key === v.id);
+    const want = (line ? line.qty : 0) + qty;
+    if (want > v.stock) return toast(`Only ${v.stock} left in stock.`);
+    if (line) line.qty = want; else state.cart.push({ key: v.id, productId: p.id, variantId: v.id, qty });
+    track('add_to_cart', { productId: p.id, variantId: v.id, qty });
+    save();
+    toast(`${p.name} added to cart`);
+    render();
+  }
+
+  function cartLines() {
+    const source = state.buyNow ? [state.buyNow] : state.cart;
+    return source.map((l) => {
+      const p = productById(l.productId);
+      if (!p) return null;
+      const v = variantOf(p, l.variantId);
+      const unit = unitPrice(p, l.qty);
+      return { l, p, v, unit, total: unit * l.qty };
+    }).filter(Boolean);
+  }
+
+  /* Totals: coupon, shipping, COD fee, gift card and loyalty points.
+     Demo loyalty rule: 1 point per ৳100 spent; 2 points redeem ৳1. */
+  function computeTotals(o) {
+    const lines = cartLines();
+    const subtotal = lines.reduce((a, x) => a + x.total, 0);
+    const messages = [];
+    let discount = 0;
+    let freeShip = false;
+
+    const code = String(o.coupon || '').trim().toUpperCase();
+    const c = code ? state.coupons.find((x) => x.code === code && x.active) : null;
+    if (code && !c) messages.push({ ok: false, text: 'That coupon is not valid.' });
+    if (c) {
+      if (subtotal < c.min) messages.push({ ok: false, text: `Coupon ${c.code} needs ${money(c.min)} or more in the cart.` });
+      else {
+        if (c.type === 'percent') discount = Math.round((subtotal * c.value) / 100);
+        if (c.type === 'fixed') discount = c.value;
+        if (c.type === 'ship') freeShip = true;
+        messages.push({ ok: true, text: `Coupon ${c.code} applied.` });
+      }
+    }
+    discount = Math.min(discount, subtotal);
+    const afterDiscount = subtotal - discount;
+
+    const zones = ST().zones;
+    const zone = zones.find((z) => z.zone === o.zone) || zones[0] || { fee: 0 };
+    const freeOver = ST().freeOver > 0 && afterDiscount >= ST().freeOver;
+    const shipping = o.delivery === 'pickup' || freeShip || freeOver ? 0 : Number(zone.fee) || 0;
+    const codFee = o.payment === 'cod' ? Number(ST().codFee) || 0 : 0;
+    const due1 = afterDiscount + shipping + codFee;
+
+    const gcCode = String(o.giftCode || '').trim().toUpperCase();
+    const gc = gcCode ? state.giftCards.find((g) => g.code === gcCode) : null;
+    if (gcCode && !gc) messages.push({ ok: false, text: 'Gift card not found.' });
+    if (gc && gc.balance <= 0) messages.push({ ok: false, text: 'That gift card has no balance left.' });
+    const gcValid = ST().gift.on && gc && gc.balance > 0 ? gc : null;
+    const giftUsed = gcValid ? Math.min(gcValid.balance, due1) : 0;
+    const due2 = due1 - giftUsed;
+
+    let loyaltyUsed = 0;
+    let pointsSpent = 0;
+    const L = ST().loyalty;
+    if (L.on && o.useLoyalty && state.account.loggedIn) {
+      if (state.account.points < L.minRedeem) messages.push({ ok: false, text: `You need at least ${L.minRedeem} points to use them.` });
+      else {
+        loyaltyUsed = Math.min(Math.floor(state.account.points * L.pointValue), due2);
+        pointsSpent = Math.ceil(loyaltyUsed / L.pointValue);
+      }
+    }
+    const total = Math.max(0, due2 - loyaltyUsed);
+    return { lines, subtotal, discount, shipping, codFee, giftUsed, loyaltyUsed, pointsSpent, total, messages, gc: gcValid, freeShip, coupon: c || null };
+  }
+
+  function summaryHtml(t) {
+    const row = (label, val) => `<div class="tot-row"><dt>${label}</dt><dd>${val}</dd></div>`;
+    return `<dl class="totals">
+      ${row('Subtotal', money(t.subtotal))}
+      ${t.discount ? row('Coupon', '− ' + money(t.discount)) : ''}
+      ${row('Delivery', t.shipping ? money(t.shipping) : 'Free')}
+      ${t.codFee ? row('Cash on delivery fee', money(t.codFee)) : ''}
+      ${t.giftUsed ? row('Gift card', '− ' + money(t.giftUsed)) : ''}
+      ${t.loyaltyUsed ? row('Loyalty points', '− ' + money(t.loyaltyUsed)) : ''}
+      ${row('<strong>Total</strong>', '<strong>' + money(t.total) + '</strong>')}
+    </dl>
+    ${t.messages.map((m) => `<p class="msg ${m.ok ? 'ok' : 'bad'}">${esc(m.text)}</p>`).join('')}`;
+  }
+
+  function readCheckoutOpts(f) {
+    const fd = new FormData(f);
+    return {
+      coupon: fd.get('coupon') || state.cartCoupon || '',
+      giftCode: fd.get('gift') || '',
+      useLoyalty: fd.get('loyalty') === 'on',
+      zone: fd.get('zone') || (ST().zones[0] || {}).zone,
+      delivery: fd.get('delivery') || 'delivery',
+      payment: fd.get('payment') || (payOptions()[0] || ['cod'])[0],
+    };
+  }
+  function updateSummary(f) {
+    const el = $('#summary');
+    const o = readCheckoutOpts(f);
+    const t = computeTotals(o);
+    if (el) el.innerHTML = summaryHtml(t);
+    document.querySelectorAll('.pay-box').forEach((b) => {
+      const on = b.dataset.for === o.payment;
+      b.hidden = !on;
+      b.querySelectorAll('input').forEach((i) => { i.disabled = !on; });
+      const a = b.querySelector('.pay-amount'); if (a) a.textContent = money(t.total);
+    });
+  }
+
+  function placeOrder(f) {
+    const fd = new FormData(f);
+    const o = readCheckoutOpts(f);
+    const lines = cartLines();
+    if (!lines.length) return toast('Your cart is empty.');
+    const name = String(fd.get('name') || '').trim();
+    const phone = String(fd.get('phone') || '').replace(/[\s-]/g, '');
+    const email = String(fd.get('email') || '').trim();
+    const address = String(fd.get('address') || '').trim();
+    const po = String(fd.get('po') || '').trim();
+    const errs = [];
+    if (!name) errs.push('Enter your name.');
+    if (!/^(\+?880|0)1[3-9]\d{8}$/.test(phone)) errs.push('Enter a valid Bangladeshi mobile number, for example 01XXXXXXXXX.');
+    if (o.delivery === 'delivery' && !address) errs.push('Enter a delivery address, or choose store pickup.');
+    if (o.payment === 'po' && !isBusiness()) errs.push('Purchase orders are for approved business accounts.');
+    if (o.payment === 'po' && !po) errs.push('Enter your PO number.');
+    let manual = null;
+    if (MANUAL[o.payment]) {
+      const sender = String(fd.get('sender') || '').replace(/[\s-]/g, '');
+      const trx = String(fd.get('trx') || '').trim().toUpperCase();
+      if (!/^(\+?880|0)1[3-9]\d{8,9}$/.test(sender)) errs.push(`Enter the ${MANUAL[o.payment]} number you sent the money from.`);
+      if (!/^[A-Z0-9]{6,14}$/.test(trx)) errs.push('Enter the transaction ID (TrxID) from your payment message. It has 6 to 14 letters and numbers.');
+      else if (state.orders.some((x) => x.manualPay && x.manualPay.trxId === trx && x.manualPay.status !== 'rejected')) errs.push('That transaction ID is already used on another order. Check the ID, or contact us.');
+      manual = { method: MANUAL[o.payment], to: ST().pay[o.payment].number, sender, trxId: trx, status: 'pending', at: new Date().toISOString() };
+    }
+    lines.forEach((x) => { if (x.v.stock < x.l.qty) errs.push(`${x.p.name} (${x.v.label}) has only ${x.v.stock} left.`); });
+    const t = computeTotals(o);
+    t.messages.filter((m) => !m.ok).forEach((m) => errs.push(m.text));
+    const box = $('#form-errors');
+    if (errs.length) {
+      if (box) { box.innerHTML = errs.map((e) => `<p>${esc(e)}</p>`).join(''); box.focus(); }
+      return;
+    }
+
+    lines.forEach((x) => { x.v.stock -= x.l.qty; });
+    if (t.gc) t.gc.balance -= t.giftUsed;
+    if (state.account.loggedIn) state.account.points = state.account.points - t.pointsSpent + (ST().loyalty.on ? Math.floor(t.total / 100) * ST().loyalty.earnPer100 : 0);
+
+    const id = 'RB' + (1000 + state.orders.length + 1);
+    const payStatus = o.payment === 'cod' ? 'Due on delivery' : o.payment === 'po' ? 'Invoice, Net 30 (demo)' : MANUAL[o.payment] ? 'Awaiting verification' : 'Paid (test)';
+    const order = {
+      id, createdAt: today(), channel: 'Web',
+      customer: { name, phone, email, zone: o.zone, address: o.delivery === 'delivery' ? address : '' },
+      delivery: o.delivery === 'delivery' ? 'Delivery' : 'Store pickup',
+      pickupPoint: o.delivery === 'pickup' ? (fd.get('pickup') || '') : null,
+      items: lines.map((x) => ({ productId: x.p.id, variantId: x.v.id, name: x.p.name, label: x.v.label, qty: x.l.qty, unit: x.unit })),
+      subtotal: t.subtotal, discount: t.discount, shipping: t.shipping, codFee: t.codFee, giftUsed: t.giftUsed,
+      loyaltyUsed: t.loyaltyUsed, total: t.total, payment: PAY[o.payment] || o.payment, paymentStatus: payStatus,
+      status: 'Placed', timeline: [{ status: 'Placed', at: today() }], poNumber: o.payment === 'po' ? po : null,
+      manualPay: manual ? Object.assign(manual, { amount: t.total }) : null,
+    };
+    state.orders.unshift(order);
+    if (state.buyNow) state.buyNow = null; else state.cart = [];
+    state.cartCoupon = '';
+    track('purchase', { orderId: id, value: t.total });
+    queueEmail('order_confirmation', email || phone, `Order ${id} received`);
+    fireWebhook('order.created', { orderId: id, total: t.total });
+    save();
+    flash = manual ? `<p class="notice">Order placed. We are checking your ${esc(manual.method)} payment (TrxID ${esc(manual.trxId)}). You will see "Payment verified" here once our team confirms it.</p>` : '<p class="notice">Order placed. Pay in cash when your order arrives.</p>';
+    location.hash = '#/order/' + id;
+    render();
+  }
+
+  /* ---------- shared layout pieces ---------- */
+  const ICON = {
+    search: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16.5 16.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+    heart: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 20s-7-4.4-9-8.6C1.6 8.4 3.4 5 6.8 5c2 0 3.4 1.1 5.2 3 1.8-1.9 3.2-3 5.2-3 3.4 0 5.2 3.4 3.8 6.4C19 15.6 12 20 12 20Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+    heartFull: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 20s-7-4.4-9-8.6C1.6 8.4 3.4 5 6.8 5c2 0 3.4 1.1 5.2 3 1.8-1.9 3.2-3 5.2-3 3.4 0 5.2 3.4 3.8 6.4C19 15.6 12 20 12 20Z" fill="#D9473A"/></svg>',
+    user: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    bag: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 8h14l-1 12H6L5 8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8V6a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+    shop: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9h16v11H4zM3 9l2-5h14l2 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 20v-6h4v6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+  };
+
+  /* Drawn product art (stands in until real photos arrive). */
+  function shade(hex, amt) {
+    const n = parseInt(hex.slice(1), 16);
+    const c = (v) => Math.max(0, Math.min(255, Math.round(v + amt)));
+    return '#' + [n >> 16, (n >> 8) & 255, n & 255].map((v) => c(v).toString(16).padStart(2, '0')).join('');
+  }
+  function art(kind, hex, opts) {
+    const o = opts || {};
+    const wall = o.wall || '#EFE8DA', floor = o.floor || '#D9CCB3';
+    const d = shade(hex, -38), l = shade(hex, 34);
+    const shapes = {
+      classic: `<path d="M60 150 C40 150 34 118 52 96 C64 80 70 56 100 52 C130 56 136 80 148 96 C166 118 160 150 140 150 Z" fill="${hex}"/><path d="M70 104 C86 92 114 92 130 104 C120 116 80 116 70 104Z" fill="${d}" opacity=".55"/><path d="M78 70 C88 60 104 58 112 64" stroke="${l}" stroke-width="5" fill="none" stroke-linecap="round" opacity=".7"/>`,
+      reading: `<path d="M38 150 C30 128 46 112 70 110 C82 84 120 80 138 100 C162 104 172 128 162 150 Z" fill="${hex}"/><path d="M74 118 C96 108 124 110 142 122" stroke="${d}" stroke-width="7" fill="none" opacity=".5"/><ellipse cx="104" cy="96" rx="22" ry="6" fill="${l}" opacity=".45"/>`,
+      gaming: `<path d="M58 150 C44 140 48 112 62 100 L70 50 C74 36 126 36 130 50 L138 100 C152 112 156 140 142 150 Z" fill="${hex}"/><path d="M74 58 C88 50 112 50 126 58 L122 96 C108 104 92 104 78 96Z" fill="${d}" opacity=".45"/><rect x="82" y="112" width="36" height="6" rx="3" fill="${l}" opacity=".6"/>`,
+      kids: `<ellipse cx="100" cy="122" rx="46" ry="32" fill="${hex}"/><ellipse cx="100" cy="108" rx="30" ry="14" fill="${d}" opacity=".4"/><circle cx="84" cy="98" r="5" fill="${l}" opacity=".8"/><circle cx="118" cy="104" r="4" fill="${l}" opacity=".8"/>`,
+      lounge: `<path d="M34 150 C28 120 44 98 70 96 L74 62 C78 48 116 48 120 62 L124 96 C150 98 166 120 160 150 Z" fill="${hex}"/><ellipse cx="158" cy="146" rx="18" ry="9" fill="${d}"/><path d="M80 70 C92 64 106 64 116 70" stroke="${l}" stroke-width="5" fill="none" stroke-linecap="round" opacity=".7"/>`,
+      office: `<path d="M56 150 C46 130 54 108 76 104 C80 76 120 76 124 104 C146 108 154 130 144 150 Z" fill="${hex}"/><rect x="78" y="112" width="44" height="22" rx="8" fill="${d}" opacity=".35"/>`,
+      cover: `<path d="M48 148 L58 92 C80 80 120 80 142 92 L152 148 Z" fill="${hex}"/><path d="M58 92 C80 104 120 104 142 92" stroke="${d}" stroke-width="5" fill="none"/><path d="M96 98 L96 146" stroke="${l}" stroke-width="3" stroke-dasharray="5 5"/>`,
+      refill: `<path d="M64 150 C56 120 60 92 76 74 L124 74 C140 92 144 120 136 150 Z" fill="#F4F1EA" stroke="#C9BFA9" stroke-width="2"/><rect x="74" y="66" width="52" height="12" rx="4" fill="${d}"/><circle cx="92" cy="122" r="5" fill="#D8D2C4"/><circle cx="108" cy="132" r="4" fill="#D8D2C4"/><circle cx="104" cy="112" r="4" fill="#D8D2C4"/>`,
+      accessory: `<rect x="62" y="96" width="76" height="54" rx="8" fill="${hex}"/><rect x="62" y="96" width="76" height="14" rx="6" fill="${d}" opacity=".5"/><circle cx="100" cy="124" r="10" fill="${l}" opacity=".6"/>`,
+      bundle: `<path d="M30 150 C22 124 38 106 58 104 C68 84 96 82 108 100 C126 104 134 124 128 150 Z" fill="${hex}"/><path d="M118 150 L124 112 C138 104 162 104 174 112 L180 150 Z" fill="${d}"/>`,
+    };
+    return `<svg class="art" viewBox="0 0 200 170" role="img" aria-label="${esc(o.label || 'Product illustration')}" preserveAspectRatio="xMidYMid slice"><rect width="200" height="170" fill="${wall}"/><rect y="138" width="200" height="32" fill="${floor}"/><ellipse cx="100" cy="150" rx="70" ry="7" fill="#000" opacity=".08"/>${o.plant ? '<path d="M176 138 L176 112" stroke="#5E7B5A" stroke-width="3"/><ellipse cx="170" cy="110" rx="9" ry="5" fill="#6E9068"/><ellipse cx="182" cy="104" rx="9" ry="5" fill="#5E7B5A"/><rect x="168" y="128" width="16" height="12" fill="#B79A6D"/>' : ''}${shapes[kind] || shapes.classic}</svg>`;
+  }
+  function artFor(p, hex) {
+    const model = (p.tags[0] || '').toLowerCase();
+    const kind = p.category === 'bean-bags' ? (['classic', 'reading', 'gaming', 'kids', 'lounge', 'office'].includes(model) ? model : 'classic')
+      : p.category === 'covers' ? 'cover' : p.category === 'refills' ? 'refill' : p.category === 'bundles' ? 'bundle' : 'accessory';
+    return art(kind, hex || (p.variants[0] && p.variants[0].hex) || '#1D2B4F', { label: p.name });
+  }
+
+  function header() {
+    const count = state.cart.reduce((a, l) => a + l.qty, 0);
+    const cats = state.categories;
+    return `${state.site.offer || state.site.note ? `<div class="utility">${state.site.offer ? `<span>${esc(state.site.offer)}</span>` : ''}${state.site.note ? `<span class="hide-sm">${esc(state.site.note)}</span>` : ''}</div>` : ''}
+    <header class="head">
+      <div class="head-row">
+        <button class="icon-btn menu-btn" type="button" data-action="menu" aria-expanded="false" aria-controls="menu"><span class="bars" aria-hidden="true"></span><span>Menu</span></button>
+        <a class="brand" href="#/" aria-label="Relaxo home"><img src="logo.jpg" alt="Relaxo"></a>
+        <form class="search" data-form="header-search" role="search">
+          <label class="sr" for="q-head">Search products</label>
+          <input id="q-head" name="q" type="search" placeholder="Search for products">
+          <button type="submit" aria-label="Search">${ICON.search}</button>
+        </form>
+        <div class="tools">
+          <a class="hide-sm" href="#/wishlist" aria-label="Saved items">${ICON.heart}<b>${state.wishlist.length}</b></a>
+          <a class="hide-sm" href="#/account" aria-label="Account">${ICON.user}</a>
+          <a class="bag" href="#/cart" aria-label="Bag">${ICON.bag}<b>${count}</b></a>
+        </div>
+      </div>
+    </header>
+    <div id="menu" class="drawer-layer" hidden>
+      <div class="drawer-bg" data-action="menu"></div>
+      <aside class="drawer" aria-label="Site menu">
+        <div class="drawer-top"><button class="link" type="button" data-action="menu">✕ Close</button></div>
+        <form class="drawer-search" data-form="header-search" role="search"><label class="sr" for="q-drawer">Search products</label><input id="q-drawer" name="q" type="search" placeholder="Search for products"><button aria-label="Search">${ICON.search}</button></form>
+        <div class="drawer-tabs" role="tablist">
+          <button type="button" role="tab" class="on" data-action="drawer-tab" data-tab="cats">Categories</button>
+          <button type="button" role="tab" data-action="drawer-tab" data-tab="links">Menu</button>
+        </div>
+        <div class="drawer-pane" data-pane="cats">
+          ${cats.map((c) => `<a href="#/shop?cat=${c.slug}">${esc(c.name)}</a>`).join('')}
+          ${ROOMS.filter((r) => r.tag).map((r) => `<a href="#/shop?tag=${r.tag}">${esc(r.label)}</a>`).join('')}
+        </div>
+        <div class="drawer-pane" data-pane="links" hidden>
+          <a href="#/">Home</a><a href="#/shop">Shop</a><a href="#/bundles">Bundles</a><a href="#/gift-cards">Gift cards</a>
+          <a href="#/compare">Compare (${state.compare.length})</a><a href="#/business">Business accounts</a>
+          <a href="#/track">Track an order</a><a href="#/returns">Returns</a><a href="#/contact">Contact us</a><a href="#/account">My account</a>
+          ${deferredInstall ? '<button class="link" type="button" data-action="install">Install app</button>' : ''}
+        </div>
+      </aside>
+    </div>`;
+  }
+
+  function footer() {
+    const st = state.site;
+    return `<div class="foot">
+      <div class="foot-brand"><img src="logo.jpg" alt="Relaxo" class="foot-logo"><p>${esc(st.about)}</p></div>
+      <div><h2>Contact us</h2>${st.address ? `<p>${esc(st.address)}</p>` : ''}${st.phone ? `<p><a href="tel:${esc(st.phone.replace(/[^0-9+]/g, ''))}">${esc(st.phone)}</a></p>` : ''}${st.email ? `<p><a href="mailto:${esc(st.email)}">${esc(st.email)}</a></p>` : ''}
+        ${st.facebook ? `<a href="${esc(st.facebook)}" rel="noopener" target="_blank">Facebook</a>` : ''}${st.whatsapp ? `<a href="https://wa.me/${esc(st.whatsapp.replace(/[^0-9]/g, ''))}" rel="noopener" target="_blank">WhatsApp</a>` : ''}</div>
+      <div><h2>Menu</h2><a href="#/">Home</a><a href="#/shop">Shop</a><a href="#/bundles">Bundles</a><a href="#/contact">Contact us</a></div>
+      <div><h2>Important links</h2><a href="#/track">Track order</a><a href="#/policy/privacy">Privacy policy</a><a href="#/policy/returns">Refund and returns policy</a><a href="#/policy/terms">Terms and conditions</a><a href="#/admin">Staff admin (demo)</a></div>
+    </div>
+    <p class="copy">© 2026 Relaxo Bean Bag. Sample store. Contact details and policies are placeholders.</p>`;
+  }
+
+  const photo = (src, alt) => `<img class="photo" src="${esc(src)}" alt="${esc(alt)}" loading="lazy">`;
+  const productPic = (p, hex) => (p.images && p.images.length ? photo(p.images[0], p.name) : artFor(p, hex));
+  const catPic = (c, fallbackKind, fallbackHex) => (c.image ? photo(c.image, c.name) : art(fallbackKind, fallbackHex, { label: c.name, plant: true }));
+
+  function card(p) {
+    const stock = stockOf(p);
+    const out = stock <= 0;
+    const multi = p.variants.length > 1;
+    const wish = state.wishlist.includes(p.id);
+    const off = p.compareAt ? Math.round((1 - p.price / p.compareAt) * 100) : 0;
+    return `<article class="card">
+      <a class="card-img" href="#/product/${p.slug}" aria-label="${esc(p.name)}">
+        ${productPic(p, p.variants[(parseInt(p.id.slice(1), 10) || 0) % p.variants.length].hex)}
+        <span class="tags">${off ? `<span class="badge">-${off}%</span>` : ''}${p.bestSeller ? '<span class="hot">HOT</span>' : ''}${out ? '<span class="sold">SOLD OUT</span>' : ''}</span>
+      </a>
+      <button class="heart" data-action="wish" data-pid="${p.id}" aria-pressed="${wish}" aria-label="${wish ? 'Remove from saved' : 'Save'}">${wish ? ICON.heartFull : ICON.heart}</button>
+      <h3><a href="#/product/${p.slug}">${esc(p.name)}</a></h3>
+      <p class="price">${p.compareAt ? `<s>${money(p.compareAt)}</s> ` : ''}<span>${money(p.price)}</span></p>
+      ${out ? `<a class="btn cta ghost" href="#/product/${p.slug}">Read more</a>`
+        : multi ? `<a class="btn cta" href="#/product/${p.slug}">Select options</a>`
+        : `<button class="btn cta" data-action="add" data-pid="${p.id}" data-vid="${p.variants[0].id}">Add to cart</button>`}
+    </article>`;
+  }
+
+  const grid = (list) => `<div class="grid">${list.map(card).join('')}</div>`;
+  const rowItem = (p) => `<div class="row-item">
+      <a class="thumb" href="#/product/${p.slug}" aria-label="${esc(p.name)}">${artFor(p)}</a>
+      <div><h3><a href="#/product/${p.slug}">${esc(p.name)}</a></h3><p class="meta">${esc(catName(p.category))}${p.variants.length > 1 ? ' · ' + p.variants.length + ' colours' : ''}</p></div>
+      <p class="price">${money(p.price)}${p.compareAt ? `<s>${money(p.compareAt)}</s>` : ''}</p>
+      <div class="go">${p.variants.length > 1 ? `<a class="btn small ghost" href="#/product/${p.slug}">Choose</a>` : `<button class="btn small" data-action="add" data-pid="${p.id}" data-vid="${p.variants[0].id}" ${stockOf(p) <= 0 ? 'disabled' : ''}>Add</button>`}</div>
+    </div>`;
+
+  const SLIDE_COLORS = { classic: ['#2C3E6B', '#F2A93B', '#3E6B5C'], gaming: ['#3A3D45', '#1D2B4F', '#B5462F'], lounge: ['#1D2B4F', '#E7DCC6', '#3E6B5C'], reading: ['#3E6B5C', '#E7DCC6', '#7A4E3A'], kids: ['#E0A030', '#3E6B5C', '#B5462F'], office: ['#6B7A8F', '#1D2B4F', '#E7DCC6'] };
+  function textOn(hex) {
+    const n = parseInt(String(hex || '#000000').slice(1), 16);
+    const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+    return lum > 0.6 ? { fg: '#141A2A', ac: '#1D2B4F' } : { fg: '#F6F4EE', ac: '#F2A93B' };
+  }
+  let slideTimer = null;
+  function startSlider() {
+    clearInterval(slideTimer);
+    const root = document.querySelector('.slider');
+    if (!root) return;
+    const slides = [...root.querySelectorAll('.slide')];
+    const dots = [...root.querySelectorAll('.dots button')];
+    let i = 0;
+    const show = (n) => {
+      i = (n + slides.length) % slides.length;
+      slides.forEach((el, k) => { el.classList.toggle('on', k === i); el.setAttribute('aria-hidden', String(k !== i)); });
+      dots.forEach((el, k) => el.setAttribute('aria-current', String(k === i)));
+    };
+    root._show = show;
+    root._get = () => i;
+    show(0);
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduce) slideTimer = setInterval(() => { if (!document.hidden) show(i + 1); }, 4500);
+    let x0 = null;
+    root.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+    root.addEventListener('touchend', (e) => {
+      if (x0 === null) return;
+      const dx = e.changedTouches[0].clientX - x0; x0 = null;
+      if (Math.abs(dx) > 40) { show(i + (dx < 0 ? 1 : -1)); clearInterval(slideTimer); }
+    });
+  }
+
+  function home() {
+    setMeta('Relaxo bean bags', 'Bean bags, covers, refills and bundles. Sample demo store.');
+    const tab = hashParams().get('tab') || 'new';
+    const best = state.products.filter((p) => p.bestSeller || p.compareAt).slice(0, 10);
+    const tabList = tab === 'popular' ? [...state.products].sort((a, b) => (b.reviewCount || 0) - (a.reviewCount || 0)).slice(0, 8) : state.products.filter((p, k) => (p.category === 'bean-bags' && k % 4 === 2) || p.category === 'bundles').slice(0, 8);
+    const reviews = state.reviews.filter((r) => r.status === 'approved').slice(0, 6);
+    const catTiles = [
+      ...state.categories.filter((c) => c.slug !== 'bean-bags' || c.image).map((c) => ({ c, name: c.name, link: `#/shop?cat=${c.slug}`, kind: { covers: 'cover', refills: 'refill', accessories: 'accessory', bundles: 'bundle' }[c.slug] || 'classic', hex: { covers: '#2C3E6B', refills: '#F2A93B', accessories: '#B5462F', bundles: '#3E6B5C' }[c.slug] || '#1D2B4F' })),
+      ...(state.categories.some((c) => c.slug === 'bean-bags' && !c.image) ? [['Classic', 'classic', '#2C3E6B'], ['Reading', 'reading', '#3E6B5C'], ['Gaming', 'gaming', '#3A3D45'], ['Kids', 'kids', '#E0A030'], ['Lounge', 'lounge', '#7A4E3A'], ['Office', 'office', '#6B7A8F']].map(([n, k, h]) => ({ c: { name: `${n} bean bags` }, name: `${n} bean bags`, link: `#/shop?tag=${k}`, kind: k, hex: h })) : []),
+    ];
+    const SLIDES = state.site.slides.length ? state.site.slides : DEFAULT_SLIDES;
+    const show = state.site.show;
+    return `<section class="slider" aria-roledescription="carousel" aria-label="Offers">
+      ${SLIDES.map((sl, k) => { const tc = sl.image ? { fg: '#FFFFFF', ac: '#F2A93B' } : textOn(sl.bg); return `<div class="slide${sl.image ? ' has-photo' : ''}" style="--bg:${esc(sl.bg)};--fg:${tc.fg};--ac:${tc.ac}${sl.image ? `;background-image:url('${esc(sl.image)}')` : ''}" role="group" aria-roledescription="slide" aria-label="${k + 1} of ${SLIDES.length}">
+        <div class="slide-copy">
+          ${sl.kicker ? `<p class="slide-kicker">${esc(sl.kicker)}</p>` : ''}
+          <h2>${esc(sl.title)}</h2>
+          <p>${esc(sl.text)}</p>
+          ${sl.cta ? `<a class="btn slide-btn" href="${esc(sl.link || '#/shop')}">${esc(sl.cta)}</a>` : ''}
+        </div>
+        ${sl.image ? '' : `<div class="slide-art">${(SLIDE_COLORS[sl.kind] || SLIDE_COLORS.classic).map((c, j) => `<span class="s${j}">${art(sl.kind || 'classic', c, { wall: 'transparent', floor: 'transparent', label: sl.title })}</span>`).join('')}</div>`}
+      </div>`; }).join('')}
+      <button class="nav prev" data-action="slide" data-dir="-1" aria-label="Previous slide">‹</button>
+      <button class="nav next" data-action="slide" data-dir="1" aria-label="Next slide">›</button>
+      <div class="dots">${SLIDES.map((_, k) => `<button data-action="slide-to" data-i="${k}" aria-label="Show slide ${k + 1}"></button>`).join('')}</div>
+    </section>
+
+    ${show.categories ? `<section class="section">
+      <p class="eyebrow-c">See our collection</p>
+      <h2 class="centre">Top visited categories</h2>
+      <div class="cat-tiles">${catTiles.map((c) => `<a href="${c.link}"><span class="cat-img">${catPic(c.c, c.kind, c.hex)}</span><strong>${esc(c.name)}</strong></a>`).join('')}</div>
+    </section>` : ''}
+
+    ${show.best && best.length ? `<section class="section">
+      <div class="sec-head"><h2>Best selling products</h2><a href="#/shop?sort=best">View all</a></div>
+      <div class="rail">${best.map(card).join('')}</div>
+    </section>` : ''}
+
+    ${show.all ? `<section class="section">
+      <h2 class="centre">All products</h2>
+      <div class="tabs" role="tablist">
+        <a role="tab" href="#/?tab=new" class="${tab !== 'popular' ? 'on' : ''}">New arrivals</a>
+        <a role="tab" href="#/?tab=popular" class="${tab === 'popular' ? 'on' : ''}">Popular products</a>
+      </div>
+      ${grid(tabList)}
+      <p class="centre-link"><a class="btn ghost" href="#/shop">See all products</a></p>
+    </section>` : ''}
+
+    ${show.trust ? `<section class="section trust">
+      <h2 class="centre">Customers trust us</h2>
+      <p class="eyebrow-c">Sample reviews. Real reviews appear after the owner approves them.</p>
+      ${reviews.length ? `<div class="rail quotes">${reviews.map((r) => `<figure class="quote"><p class="stars" aria-label="${r.rating} out of 5">${starText(r.rating)}</p><p>${esc(r.text)}</p><footer>${esc(r.author)}</footer></figure>`).join('')}</div>` : '<p class="muted centre">No approved reviews yet.</p>'}
+    </section>` : ''}
+
+    ${show.business ? `<section class="band">
+      <div><h2>Buying for a shop or office?</h2><p>Business accounts get wholesale pricing from 10 units. Terms are placeholders.</p></div>
+      <a class="btn" href="#/business">Apply for business</a>
+    </section>` : ''}`;
+  }
+
+  function shopView(params) {
+    params = params || {};
+    const q = (params.q || '').trim();
+    const cat = params.cat || '';
+    const tag = params.tag || '';
+    const sort = params.sort || 'best';
+    const page = Math.max(1, parseInt(params.page || '1', 10) || 1);
+    const ql = q.toLowerCase();
+    let list = state.products.filter((p) => (!cat || p.category === cat) && (!tag || p.tags.includes(tag)) && (!ql || (p.name + ' ' + p.tags.join(' ') + ' ' + p.category).toLowerCase().includes(ql)));
+    if (sort === 'price-asc') list = list.slice().sort((a, b) => a.price - b.price);
+    if (sort === 'price-desc') list = list.slice().sort((a, b) => b.price - a.price);
+    if (sort === 'rating') list = list.slice().sort((a, b) => b.rating - a.rating);
+    const per = 24;
+    const pages = Math.max(1, Math.ceil(list.length / per));
+    const cur = Math.min(page, pages);
+    const items = list.slice((cur - 1) * per, cur * per);
+    const link = (o) => '#/shop?' + qs(Object.assign({ q, cat, tag, sort }, o));
+    const roomLabel = tag ? (ROOMS.find((r) => r.tag === tag) || {}).label : '';
+    const title = roomLabel || (cat ? catName(cat) : q ? 'Search results' : 'All products');
+    setMeta(`${title} | Relaxo`, 'Browse bean bags, covers, refills and bundles.');
+    return `<div class="title-band"><h1>${esc(title)}</h1></div>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="#/">Home</a> / <span>${esc(title)}</span></nav>
+    <div class="page-head"><div><p class="sub">${list.length} item${list.length === 1 ? '' : 's'}${q ? ` for “${esc(q)}”` : ''}</p></div></div>
+    <form class="toolbar" data-form="shop-filter">
+      ${tag ? `<input type="hidden" name="tag" value="${esc(tag)}">` : ''}
+      <label>Search <input name="q" type="search" value="${esc(q)}" placeholder="Search products"></label>
+      <label>Category <select name="cat"><option value="">All</option>${state.categories.map((c) => `<option value="${c.slug}" ${c.slug === cat ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+      <label>Sort <select name="sort">${[['best', 'Recommended'], ['price-asc', 'Price: low to high'], ['price-desc', 'Price: high to low'], ['rating', 'Top rated']].map(([v, t]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <button class="btn small">Apply</button>
+    </form>
+    ${items.length ? grid(items) : `<p class="empty">No products match${q ? ` “${esc(q)}”` : ''}. Try another word or <a href="#/shop">browse all products</a>.</p>`}
+    ${pages > 1 ? `<nav class="pager" aria-label="Pages">${cur > 1 ? `<a href="${link({ page: cur - 1 })}">Previous</a>` : ''}<span>Page ${cur} of ${pages}</span>${cur < pages ? `<a href="${link({ page: cur + 1 })}">Next</a>` : ''}</nav>` : ''}`;
+  }
+
+  function productPage(m) {
+    const p = productBySlug(decodeURIComponent(m[1]));
+    if (!p) return notFound('That product is not in the sample catalog.');
+    track('view_item', { productId: p.id });
+    setMeta(`${p.name} | Relaxo`, p.description);
+    const reviews = reviewsFor(p.id);
+    const stock = stockOf(p);
+    const bundleParts = p.bundleItems ? p.bundleItems.map(productById).filter(Boolean) : [];
+    const schema = {
+      '@context': 'https://schema.org', '@type': 'Product', name: p.name, description: p.description, sku: p.id,
+      offers: { '@type': 'Offer', price: p.price, priceCurrency: 'BDT', availability: stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock' },
+    };
+    return `<nav class="crumbs" aria-label="Breadcrumb"><a href="#/">Home</a> / <a href="#/shop?cat=${p.category}">${esc(catName(p.category))}</a> / <span>${esc(p.name)}</span></nav>
+    <div class="pdp">
+      <div class="pdp-media"><div class="pdp-img">${productPic(p)}</div>${p.images && p.images.length > 1 ? `<div class="thumbs">${p.images.map((src, k) => `<button type="button" data-action="pdp-photo" data-src="${esc(src)}" aria-label="Photo ${k + 1}">${photo(src, p.name + ' photo ' + (k + 1))}</button>`).join('')}</div>` : ''}</div>
+      <div class="pdp-info">
+        <h1>${esc(p.name)}</h1>
+        <p class="price">${money(p.price)}${p.compareAt ? ` <s>${money(p.compareAt)}</s>` : ''}</p>
+        <p class="muted">${p.reviewCount ? '★ ' + p.rating.toFixed(1) + ' · ' : ''}${reviews.length} approved review${reviews.length === 1 ? '' : 's'}</p>
+        <p>${esc(p.description)}</p>
+        ${bundleParts.length ? `<p class="small"><strong>Includes:</strong></p><ul class="plain">${bundleParts.map((x) => `<li><a href="#/product/${x.slug}">${esc(x.name)}</a></li>`).join('')}</ul>` : ''}
+        ${p.variants.length > 1 ? `<fieldset class="variants"><legend>Colour</legend>${p.variants.map((v, i) => `<label class="swatch"><input type="radio" name="variant" value="${v.id}" ${i === 0 ? 'checked' : ''} ${v.stock <= 0 ? 'disabled' : ''}><span class="chip" style="background:${v.hex}"></span>${esc(v.label)}${v.stock <= 0 ? ' (out of stock)' : ''}</label>`).join('')}</fieldset>` : ''}
+        <div class="buy">
+          <label>Quantity <input id="qty" type="number" min="1" max="99" value="1"></label>
+          <button class="btn" data-action="add" data-pid="${p.id}" ${stock > 0 ? '' : 'disabled'}>${stock > 0 ? 'Add to cart' : 'Out of stock'}</button>
+          <button class="btn buy-now" data-action="buyNow" data-pid="${p.id}" ${stock > 0 ? '' : 'disabled'}>Buy now</button>
+        </div>
+        ${isBusiness() ? `<p class="small muted">Business pricing: ${ST().wholesale.pct}% off from ${ST().wholesale.minQty} units.</p>` : ''}
+        <div class="row-actions">
+          <button class="link" data-action="wish" data-pid="${p.id}">${state.wishlist.includes(p.id) ? 'Saved to wishlist' : 'Save to wishlist'}</button>
+          <label class="chk"><input type="checkbox" data-action="compare" data-pid="${p.id}" ${state.compare.includes(p.id) ? 'checked' : ''}> Compare</label>
+        </div>
+        <p class="small muted">${stock} in stock across all options.</p>
+      </div>
+    </div>
+    <section class="section">
+      <h2>Reviews</h2>
+      ${reviews.length ? reviews.map((r) => `<article class="review"><p class="stars" aria-label="${r.rating} out of 5">${starText(r.rating)}</p><p>${esc(r.text)}</p><p class="small muted">${esc(r.author)} · ${esc(r.at)}</p></article>`).join('') : '<p class="muted">No approved reviews yet.</p>'}
+      <h3>Write a review</h3>
+      <form class="stack" data-form="review" data-pid="${p.id}">
+        <label>Your name <input name="author" required autocomplete="name"></label>
+        <label>Rating <select name="rating">${[5, 4, 3, 2, 1].map((n) => `<option value="${n}">${n} star${n === 1 ? '' : 's'}</option>`).join('')}</select></label>
+        <label>Review <textarea name="text" rows="3" required></textarea></label>
+        <button class="btn small">Submit review</button>
+        <p class="small muted">Reviews appear after the owner approves them.</p>
+      </form>
+    </section>
+    <script type="application/ld+json">${JSON.stringify(schema)}<\/script>`;
+  }
+
+  function cartEmpty() {
+    return `<section class="empty-state"><h1>Your cart is empty</h1><p>Add a bean bag or cover to start. <a href="#/shop">Browse the shop</a>.</p></section>`;
+  }
+
+  function cartPage() {
+    setMeta('Cart | Relaxo', 'Review your cart.');
+    const lines = cartLines();
+    if (!lines.length) return cartEmpty();
+    const t = computeTotals({ coupon: state.cartCoupon, zone: (ST().zones[0] || {}).zone, delivery: 'delivery', payment: 'cod' });
+    return `<h1>Cart</h1>
+    <div class="cart-layout">
+      <table class="cart-table">
+        <thead><tr><th scope="col">Item</th><th scope="col">Price</th><th scope="col">Quantity</th><th scope="col">Total</th><th scope="col"><span class="sr">Remove</span></th></tr></thead>
+        <tbody>${lines.map((x) => `<tr>
+          <td><a href="#/product/${x.p.slug}">${esc(x.p.name)}</a><br><span class="small muted">${esc(x.v.label)}${x.unit < x.p.price ? ' · business price' : ''}</span></td>
+          <td>${money(x.unit)}</td>
+          <td><div class="qty"><button data-action="qty" data-key="${x.v.id}" data-d="-1" aria-label="Decrease quantity">−</button><span>${x.l.qty}</span><button data-action="qty" data-key="${x.v.id}" data-d="1" aria-label="Increase quantity">+</button></div></td>
+          <td>${money(x.total)}</td>
+          <td><button class="link" data-action="remove" data-key="${x.v.id}">Remove</button></td>
+        </tr>`).join('')}</tbody>
+      </table>
+      <aside class="summary">
+        <h2>Summary</h2>
+        <form class="stack" data-form="cart-coupon">
+          <label>Coupon code <input name="coupon" value="${esc(state.cartCoupon)}" autocomplete="off"></label>
+          <button class="btn ghost small">Apply coupon</button>
+        </form>
+        ${summaryHtml(t)}
+        <p class="small muted">Shown with a Dhaka delivery estimate. Final fees are calculated at checkout.</p>
+        <a class="btn" href="#/checkout">Go to checkout</a>
+      </aside>
+    </div>`;
+  }
+
+  function checkoutPage() {
+    const lines = cartLines();
+    if (!lines.length) return cartEmpty();
+    track('begin_checkout', { items: lines.length });
+    setMeta('Checkout | Relaxo', 'Checkout with cash on delivery or test-mode payments.');
+    const acc = state.account;
+    const firstPay = (payOptions()[0] || ['cod'])[0];
+    const t = computeTotals({ coupon: state.cartCoupon, zone: (ST().zones[0] || {}).zone, delivery: 'delivery', payment: firstPay });
+    return `<h1>Checkout</h1>
+    ${state.buyNow ? '<div class="notice">Buy now: only this item is in this order. Your bag is unchanged.</div>' : ''}
+    <div class="checkout">
+      <form class="stack" id="checkout-form" data-form="checkout" novalidate>
+        <fieldset><legend>Contact</legend>
+          <label>Full name <input name="name" required autocomplete="name" value="${esc(acc.name)}"></label>
+          <label>Mobile number <input name="phone" type="tel" required autocomplete="tel" placeholder="01XXXXXXXXX"></label>
+          <label>Email (optional) <input name="email" type="email" autocomplete="email" value="${esc(acc.email)}"></label>
+        </fieldset>
+        <fieldset><legend>Delivery</legend>
+          ${ST().pickup ? '<label class="radio"><input type="radio" name="delivery" value="delivery" checked> Home delivery</label><label class="radio"><input type="radio" name="delivery" value="pickup"> Store pickup (free)</label>' : '<input type="hidden" name="delivery" value="delivery">'}
+          <label>Area <select name="zone">${ST().zones.map((z) => `<option value="${esc(z.zone)}">${esc(z.zone)}: ${money(z.fee)}${z.eta ? ', ' + esc(z.eta) : ''}</option>`).join('')}</select></label>
+          ${ST().freeOver > 0 ? `<p class="small muted">Free delivery on orders of ${money(ST().freeOver)} or more.</p>` : ''}
+          <label>Delivery address <textarea name="address" rows="3" autocomplete="street-address" placeholder="House, road, area, thana, district"></textarea></label>
+          ${ST().pickup ? `<label>Pickup point <select name="pickup">${state.pickupPoints.map((p) => `<option value="${p.id}">${esc(p.name)}, ${esc(p.address)}</option>`).join('')}</select></label>` : ''}
+        </fieldset>
+        <fieldset><legend>Payment</legend>
+          ${payOptions().map(([k, l], i) => `<label class="radio"><input type="radio" name="payment" value="${k}" ${k === firstPay ? 'checked' : ''}> ${esc(l)}${k !== 'cod' ? ' (Send Money)' : ''}</label>`).join('')}
+          ${Object.keys(MANUAL).filter((k) => payOptions().some(([x]) => x === k)).map((k) => `<div class="pay-box" data-for="${k}" ${k === firstPay ? '' : 'hidden'}>
+            <p><strong>How to pay with ${MANUAL[k]}</strong></p>
+            <ol class="small">
+              <li>Open your ${MANUAL[k]} app and choose <strong>Send Money</strong>.</li>
+              <li>Send the order total, <strong class="pay-amount">${money(t.total)}</strong>, to <strong>${esc(ST().pay[k].number)}</strong> (${esc(ST().pay[k].type)}).</li>
+              <li>Copy the transaction ID (TrxID) from the confirmation message and enter it below.</li>
+            </ol>
+            <label>Your ${MANUAL[k]} number (sent from) <input name="sender" type="tel" autocomplete="tel" placeholder="01XXXXXXXXX" data-pay="${k}" ${k === firstPay ? '' : 'disabled'}></label>
+            <label>Transaction ID (TrxID) <input name="trx" autocomplete="off" placeholder="For example 9KJ7H2B3XQ" data-pay="${k}" ${k === firstPay ? '' : 'disabled'}></label>
+            <p class="small muted">Our team checks every payment before the order is confirmed, usually within an hour during business hours.</p>
+          </div>`).join('')}
+          ${isBusiness() ? '<label class="radio"><input type="radio" name="payment" value="po"> Purchase order (business)</label><label>PO number <input name="po" autocomplete="off"></label>' : ''}
+        </fieldset>
+        <fieldset><legend>Discounts</legend>
+          <label>Coupon <input name="coupon" value="${esc(state.cartCoupon)}" autocomplete="off"></label>
+          ${ST().gift.on ? '<label>Gift card code <input name="gift" autocomplete="off" placeholder="GC-XXXX-XXXX"></label>' : ''}
+          ${ST().loyalty.on && acc.loggedIn ? `<label class="chk"><input type="checkbox" name="loyalty"> Use loyalty points (you have ${acc.points}, worth ${money(Math.floor(acc.points * ST().loyalty.pointValue))})</label>` : ''}
+        </fieldset>
+        <div id="form-errors" class="errors" role="alert" tabindex="-1"></div>
+        <button class="btn" type="submit">Place order</button>
+      </form>
+      <aside class="summary"><h2>Order summary</h2><div id="summary">${summaryHtml(t)}</div></aside>
+    </div>`;
+  }
+
+  function timelineHtml(o) {
+    return `<ol class="timeline">${R.STEPS.map((s) => {
+      const hit = o.timeline.find((t) => t.status === s);
+      const cls = hit ? (o.status === s ? 'current' : 'done') : '';
+      return `<li class="${cls}"><span>${s}</span>${hit ? ` <small class="muted">${esc(hit.at)}</small>` : ''}</li>`;
+    }).join('')}</ol>`;
+  }
+
+  function orderDetail(o) {
+    const row = (l, v) => `<div class="tot-row"><dt>${l}</dt><dd>${v}</dd></div>`;
+    const mp = o.manualPay;
+    return `<p>Placed ${esc(o.createdAt)} · ${esc(o.delivery)}${o.pickupPoint ? ' at ' + esc(o.pickupPoint) : ''} · Payment: ${esc(o.payment)} (${esc(o.paymentStatus)})</p>
+      ${mp ? `<p class="notice ${mp.status === 'rejected' ? 'bad' : ''}">${mp.status === 'pending' ? `We are checking your ${esc(mp.method)} payment of ${money(mp.amount)} (TrxID ${esc(mp.trxId)}).` : mp.status === 'verified' ? `Payment verified: ${esc(mp.method)} ${money(mp.amount)}, TrxID ${esc(mp.trxId)}.` : `We could not find your ${esc(mp.method)} payment (TrxID ${esc(mp.trxId)}). ${esc(mp.reason || '')} Please call ${esc(state.site.phone)}.`}</p>` : ''}
+      ${o.courier ? `<p class="small">Courier: ${esc(o.courier.name)} · Tracking code <strong>${esc(o.courier.tracking)}</strong></p>` : ''}
+      <table class="cart-table"><thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Total</th></tr></thead><tbody>
+      ${o.items.map((i) => `<tr><td>${esc(i.name)} <span class="small muted">${esc(i.label)}</span></td><td>${i.qty}</td><td>${money(i.unit * i.qty)}</td></tr>`).join('')}
+      </tbody></table>
+      <dl class="totals">${row('Subtotal', money(o.subtotal))}${o.discount ? row('Coupon', '− ' + money(o.discount)) : ''}${row('Delivery', o.shipping ? money(o.shipping) : 'Free')}${o.codFee ? row('COD fee', money(o.codFee)) : ''}${o.giftUsed ? row('Gift card', '− ' + money(o.giftUsed)) : ''}${o.loyaltyUsed ? row('Loyalty', '− ' + money(o.loyaltyUsed)) : ''}${row('<strong>Total</strong>', '<strong>' + money(o.total) + '</strong>')}</dl>`;
+  }
+
+  function orderPage(m) {
+    const id = decodeURIComponent(m[1]);
+    const o = state.orders.find((x) => x.id === id);
+    if (!o) return notFound('We could not find that order.');
+    setMeta(`Order ${o.id} | Relaxo`, 'Order confirmation and status.');
+    return `<section class="confirm"><h1>Order ${esc(o.id)}</h1>
+      <p>Keep this number to track your order. <a href="#/track?id=${o.id}">Track this order</a>.</p>
+      ${timelineHtml(o)}
+      ${orderDetail(o)}
+    </section>`;
+  }
+
+  function invoicePage(m) {
+    const o = state.orders.find((x) => x.id === decodeURIComponent(m[1]));
+    if (!o) return notFound('We could not find that order.');
+    setMeta(`Invoice ${o.id} | Relaxo`, 'Invoice');
+    return `<div class="invoice">
+      <div class="inv-head"><img src="logo.jpg" alt="" width="64" height="64"><div><h1>${esc(ST().businessName)}</h1><p class="small">${esc(state.site.address)} · ${esc(state.site.phone)} · ${esc(state.site.email)}</p></div></div>
+      <p><strong>Invoice ${esc(o.id)}</strong> · ${esc(o.createdAt)}</p>
+      <p>${esc(o.customer.name)} · ${esc(o.customer.phone)}<br>${esc(o.customer.address || o.delivery)}${o.customer.zone ? ' (' + esc(o.customer.zone) + ')' : ''}</p>
+      ${orderDetail(o)}
+      <p class="no-print"><button class="btn small" type="button" onclick="window.print()">Print</button></p>
+    </div>`;
+  }
+
+  function trackPage() {
+    setMeta('Track order | Relaxo', 'Track your order with your order number and mobile number.');
+    const hp = hashParams();
+    const id = (hp.get('id') || '').trim().toUpperCase();
+    const phone = (hp.get('phone') || '').trim();
+    let result = '';
+    if (id) {
+      const o = state.orders.find((x) => x.id === id);
+      if (!o) result = '<p class="notice bad">No order matches that number. Check the order ID and try again.</p>';
+      else if (phone && !o.customer.phone.endsWith(phone.slice(-4))) result = '<p class="notice bad">The mobile number does not match this order.</p>';
+      else result = `<h2>Order ${esc(o.id)}</h2>${timelineHtml(o)}<p class="small muted">Status: ${esc(o.status)} · Payment: ${esc(o.paymentStatus)}</p>${o.courier ? `<p class="small">Courier: ${esc(o.courier.name)} · Tracking code <strong>${esc(o.courier.tracking)}</strong></p>` : ''}`;
+    }
+    return `<h1>Track order</h1>
+      <form class="stack" data-form="track">
+        <label>Order number <input name="id" value="${esc(id)}" required placeholder="RB1001" autocomplete="off"></label>
+        <label>Mobile number used for the order <input name="phone" type="tel" value="${esc(phone)}" placeholder="01XXXXXXXXX"></label>
+        <button class="btn small">Track</button>
+      </form>
+      <div class="section">${result}</div>`;
+  }
+
+  function returnsPage() {
+    setMeta('Returns and exchanges | Relaxo', 'Request a return or exchange.');
+    const r = ST().returns;
+    if (!r.on) return `<h1>Returns and exchanges</h1><div class="policy-text">${esc(r.policy).split('\n\n').map((x) => `<p>${x}</p>`).join('')}</div><p>Questions? Call <a href="tel:${esc(state.site.phone)}">${esc(state.site.phone)}</a>.</p>`;
+    return `<h1>Returns and exchanges</h1>
+      <p class="muted">Requests are accepted within ${r.days} day${r.days == 1 ? '' : 's'} of delivery. <a href="#/policy/returns">Read the full policy</a>.</p>
+      <form class="stack" data-form="return">
+        <label>Order number <input name="orderId" required placeholder="RB1001" autocomplete="off"></label>
+        <label>Item <input name="item" placeholder="Item name from your order"></label>
+        <label>Request type <select name="type"><option>Return</option><option>Exchange</option></select></label>
+        <label>Reason <textarea name="reason" rows="3" required></textarea></label>
+        <button class="btn small">Send request</button>
+      </form>
+      <h2 class="section">Requests in this demo</h2>
+      ${state.returns.length ? `<table class="cart-table"><thead><tr><th scope="col">Request</th><th scope="col">Order</th><th scope="col">Type</th><th scope="col">Status</th></tr></thead><tbody>${state.returns.map((r) => `<tr><td>${r.id}</td><td>${esc(r.orderId)}</td><td>${esc(r.type)}</td><td>${esc(r.status)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No requests yet.</p>'}`;
+  }
+
+  function wishlistPage() {
+    setMeta('Wishlist | Relaxo', 'Your saved items.');
+    const items = state.wishlist.map(productById).filter(Boolean);
+    return `<h1>Wishlist</h1>${items.length ? grid(items) : '<p class="empty">Nothing saved yet. Use “Save” on any product.</p>'}`;
+  }
+
+  function comparePage() {
+    setMeta('Compare | Relaxo', 'Compare up to three products.');
+    const items = state.compare.map(productById).filter(Boolean);
+    if (items.length < 2) return `<h1>Compare</h1><p class="empty">Choose at least two products on the <a href="#/shop">shop</a> page, up to three.</p>`;
+    const rows = [
+      ['Price', (p) => money(p.price)],
+      ['Rating', (p) => (p.reviewCount ? p.rating.toFixed(1) : 'New')],
+      ['Category', (p) => catName(p.category)],
+      ['Options', (p) => p.variants.map((v) => v.label).join(', ')],
+      ['Stock', (p) => stockOf(p)],
+    ];
+    return `<h1>Compare</h1>
+      <div class="table-scroll"><table class="compare"><thead><tr><th scope="col">&nbsp;</th>${items.map((p) => `<th scope="col"><a href="#/product/${p.slug}">${esc(p.name)}</a><br><button class="link small" data-action="compare" data-pid="${p.id}">Remove</button></th>`).join('')}</tr></thead>
+      <tbody>${rows.map(([label, fn]) => `<tr><th scope="row">${label}</th>${items.map((p) => `<td>${esc(fn(p))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function accountPage() {
+    const a = state.account;
+    if (!a.loggedIn) {
+      setMeta('Account | Relaxo', 'Sign in to see orders and points.');
+      return `<h1>Sign in</h1>
+        <p class="muted">Demo sign-in. No password is checked and no real account is created.</p>
+        <form class="stack" data-form="login">
+          <label>Name <input name="name" required autocomplete="name"></label>
+          <label>Email <input name="email" type="email" required autocomplete="email"></label>
+          <button class="btn small">Sign in (demo)</button>
+        </form>
+        <p class="muted">Or continue with</p>
+        <div class="row"><button class="btn ghost small" data-action="social" data-provider="Google">Google (demo)</button><button class="btn ghost small" data-action="social" data-provider="Facebook">Facebook (demo)</button></div>`;
+    }
+    setMeta('Account | Relaxo', 'Your orders, points and gift cards.');
+    const mine = state.orders.filter((o) => o.customer.email && o.customer.email === a.email);
+    return `<h1>Hi, ${esc(a.name)}</h1>
+      <p>Loyalty points: <strong>${a.points}</strong> · Account type: ${a.business ? (a.pending ? 'Business (pending approval)' : 'Business (approved)') : 'Personal'}</p>
+      <p><button class="link" data-action="logout">Sign out</button></p>
+      <h2>Your orders</h2>
+      ${mine.length ? `<ul class="plain">${mine.map((o) => `<li><a href="#/order/${o.id}">${o.id}</a> · ${esc(o.status)} · ${money(o.total)}</li>`).join('')}</ul>` : '<p class="muted">No orders with this email yet.</p>'}
+      <h2>Gift cards in this browser (demo)</h2>
+      ${state.giftCards.length ? `<ul class="plain">${state.giftCards.map((g) => `<li>${g.code}: ${money(g.balance)} left</li>`).join('')}</ul>` : '<p class="muted">None yet.</p>'}`;
+  }
+
+  function giftCardsPage() {
+    setMeta('Gift cards | Relaxo', 'Buy a gift card or check its balance.');
+    if (!ST().gift.on) return '<h1>Gift cards</h1><p class="empty">Gift cards are not available right now.</p>';
+    return `<h1>Gift cards</h1>
+      <p class="muted">Sample gift cards. Real card sales and balances need the owner’s payment setup.</p>
+      <div class="two">
+        <form class="stack" data-form="buy-gift">
+          <h2>Buy a gift card</h2>
+          <label>Amount <select name="amount">${ST().gift.amounts.map((n) => `<option value="${n}">${money(n)}</option>`).join('')}</select></label>
+          <label>Recipient name <input name="to" autocomplete="off"></label>
+          <label>Message <textarea name="message" rows="2"></textarea></label>
+          <button class="btn small">Create gift card (demo)</button>
+        </form>
+        <form class="stack" data-form="check-gift">
+          <h2>Check balance</h2>
+          <label>Gift card code <input name="code" required placeholder="GC-XXXX-XXXX" autocomplete="off"></label>
+          <button class="btn ghost small">Check balance</button>
+        </form>
+      </div>`;
+  }
+
+  function businessPage() {
+    setMeta('Business and wholesale | Relaxo', 'Apply for a business account with wholesale pricing.');
+    const a = state.account;
+    const status = a.business ? (a.pending ? '<p class="notice">Your application is pending review.</p>' : '<p class="notice">Your business account is approved. Business pricing applies.</p>') : '';
+    return `<h1>Business and wholesale</h1>
+      ${ST().wholesale.on ? `<p class="muted">Approved business accounts get ${ST().wholesale.pct}% off when buying ${ST().wholesale.minQty} or more of an item.</p>` : '<p class="muted">Wholesale accounts are not open right now. Contact us for bulk orders.</p>'}
+      ${status}
+      <form class="stack" data-form="b2b-apply">
+        <label>Company name <input name="company" required></label>
+        <label>Trade licence number <input name="licence" placeholder="Placeholder; enter the owner’s number"></label>
+        <label>Contact name <input name="contact" required autocomplete="name"></label>
+        <label>Email <input name="email" type="email" required autocomplete="email"></label>
+        <label>Expected monthly units <select name="volume"><option>10–50</option><option>51–200</option><option>200+</option></select></label>
+        <button class="btn small">Apply</button>
+      </form>`;
+  }
+
+  function campaignPage(m) {
+    const c = R.CAMPAIGNS.find((x) => x.slug === decodeURIComponent(m[1]));
+    if (!c) return notFound('That campaign is not available.');
+    setMeta(`${c.title} | Relaxo`, c.text);
+    const list = state.products.filter((p) => (!c.category || p.category === c.category) && (!c.tag || p.tags.includes(c.tag)));
+    return `<section class="campaign-hero"><h1>${esc(c.title)}</h1><p>${esc(c.text)}</p></section>
+      ${list.length ? grid(list) : '<p class="empty">No products in this campaign yet.</p>'}`;
+  }
+
+  function policyPage(m) {
+    const key = decodeURIComponent(m[1]);
+    if (key === 'returns') {
+      setMeta('Refund and returns policy | Relaxo', 'Refund and returns policy');
+      return `<h1>Refund and returns policy</h1>${esc(ST().returns.policy).split('\n\n').map((x) => `<p>${x}</p>`).join('')}`;
+    }
+    const p = R.POLICIES[key];
+    if (!p) return notFound('That page is not available.');
+    setMeta(`${p.title} | Relaxo`, p.title);
+    return `<h1>${esc(p.title)}</h1><div class="notice">DRAFT: placeholder text for owner review.</div>${p.body.map((b) => `<p>${esc(b)}</p>`).join('')}`;
+  }
+
+  function contactPage() {
+    setMeta('Contact and support | Relaxo', 'Contact the store and send a support message.');
+    return `<h1>Contact and support</h1>
+      <p class="muted">Sample details. Replace with the owner’s real phone, email, address and hours.</p>
+      <div class="two">
+        <div>
+          <h2>Reach us</h2>
+          <ul class="plain"><li>Phone: placeholder</li><li>Email: placeholder@example.com</li><li>Address: placeholder, Dhaka</li><li>Hours: placeholder</li></ul>
+          <h2>Follow</h2>
+          <ul class="plain"><li>Facebook: placeholder link</li><li>YouTube: placeholder link</li><li>Instagram: placeholder link</li></ul>
+        </div>
+        <form class="stack" data-form="contact">
+          <h2>Send a message</h2>
+          <label>Name <input name="name" required autocomplete="name"></label>
+          <label>Phone or email <input name="contact" required></label>
+          <label>Message <textarea name="text" rows="4" required></textarea></label>
+          <button class="btn small">Send message</button>
+          <p class="small muted">Messages go to the staff inbox in Admin.</p>
+        </form>
+      </div>`;
+  }
+
+  function notFound(msg) {
+    setMeta('Not found | Relaxo', 'Page not found.');
+    return `<section class="empty-state"><h1>Page not found</h1><p>${esc(msg || '')}</p><p><a href="#/">Back to home</a></p></section>`;
+  }
+
+  const ROUTES = [
+    [/^#\/invoice\/([^/?]+)$/, invoicePage],
+    [/^#?\/?(?:\?.*)?$/, home],
+    [/^#\/shop(?:\?.*)?$/, () => shopView(Object.fromEntries(hashParams()))],
+    [/^#\/bundles$/, () => shopView({ cat: 'bundles' })],
+    [/^#\/product\/([^/?]+)$/, productPage],
+    [/^#\/cart$/, cartPage],
+    [/^#\/checkout$/, checkoutPage],
+    [/^#\/order\/([^/?]+)$/, orderPage],
+    [/^#\/track(?:\?.*)?$/, trackPage],
+    [/^#\/returns$/, returnsPage],
+    [/^#\/wishlist$/, wishlistPage],
+    [/^#\/compare$/, comparePage],
+    [/^#\/account$/, accountPage],
+    [/^#\/gift-cards$/, giftCardsPage],
+    [/^#\/business$/, businessPage],
+    [/^#\/campaign\/([^/?]+)$/, campaignPage],
+    [/^#\/policy\/([^/?]+)$/, policyPage],
+    [/^#\/contact$/, contactPage],
+  ];
+
+  /* ---------- chat widget ---------- */
+  function chatSession() {
+    let s = localStorage.getItem('relaxo-chat-session');
+    if (!s) { s = 'S' + Date.now().toString(36); localStorage.setItem('relaxo-chat-session', s); }
+    return s;
+  }
+  let chatSeen = 0;
+  function renderChat() {
+    const el = $('#chat');
+    if (!el) return;
+    const sid = chatSession();
+    const msgs = state.chat.filter((m) => m.sessionId === sid);
+    const meta = state.chatMeta[sid] || {};
+    const online = state.site.chatOnline;
+    const replies = msgs.filter((m) => m.from !== 'customer').length;
+    if (chatOpen) chatSeen = replies;
+    const unread = chatOpen ? 0 : Math.max(0, replies - chatSeen);
+    const typed = $('#chat-input') ? $('#chat-input').value : '';
+    const fmt = (iso) => { try { return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } };
+    el.innerHTML = `<div class="chat">
+      ${chatOpen ? `<div class="chat-panel" role="dialog" aria-label="Live chat with Relaxo">
+        <div class="chat-head"><img src="logo.jpg" alt=""><div><strong>Relaxo support</strong><span class="${online ? 'on' : 'off'}">${online ? 'Online now' : 'Offline. We reply when we are back.'}</span></div><button class="link" data-action="chat-toggle" aria-label="Close chat">✕</button></div>
+        <div class="chat-log" aria-live="polite">
+          <p class="bub agent">${esc(state.site.chatGreeting)}</p>
+          ${msgs.map((m) => `<p class="bub ${m.from}">${esc(m.text)}<time>${m.from === 'agent' ? 'Relaxo · ' : m.from === 'bot' ? 'Auto reply · ' : ''}${fmt(m.at)}</time></p>`).join('')}
+        </div>
+        <form data-form="chat" class="chat-form">
+          ${meta.name ? '' : '<div class="chat-who"><label class="sr" for="chat-name">Your name</label><input id="chat-name" name="name" autocomplete="name" placeholder="Your name (optional)"><label class="sr" for="chat-phone">Mobile</label><input id="chat-phone" name="phone" type="tel" autocomplete="tel" placeholder="Mobile (optional)"></div>'}
+          <div class="chat-send"><label class="sr" for="chat-input">Message</label><input id="chat-input" name="text" autocomplete="off" placeholder="Type a message"><button class="btn small">Send</button></div>
+        </form>
+      </div>` : ''}
+      <button class="chat-fab" data-action="chat-toggle" aria-expanded="${chatOpen}">${chatOpen ? 'Close chat' : `<span class="dot ${online ? 'on' : 'off'}"></span>Live chat${unread ? ` <b>${unread}</b>` : ''}`}</button>
+    </div>`;
+    if (chatOpen) {
+      const i = $('#chat-input'); if (i) { i.value = typed; i.focus(); }
+      const log = $('.chat-log'); if (log) log.scrollTop = log.scrollHeight;
+    }
+  }
+
+  function botReply(t) {
+    const s = t.toLowerCase();
+    if (/order|track/.test(s)) return 'You can track an order on the Track order page with your order number and mobile number.';
+    if (/return|exchange|refund/.test(s)) return 'You can request a return or exchange on the Returns page. Staff review each request.';
+    if (/deliver|pickup|pick up|shipping/.test(s)) return 'Demo delivery: about 1 day in Dhaka and 2–3 days outside Dhaka. Store pickup is free. Final terms come from the owner’s shipping policy.';
+    return 'Thanks. This demo replies automatically, and the message also reaches the staff inbox in Admin.';
+  }
+
+  /* ---------- rendering and events ---------- */
+  function render() {
+    const h = location.hash || '#/';
+    if (h.indexOf('#/admin') === 0) {
+      $('#header').innerHTML = '';
+      $('#footer').innerHTML = '';
+      $('#chat').innerHTML = '';
+      if ($('#bag')) $('#bag').innerHTML = '';
+      document.body.classList.add('in-admin');
+      $('#app').innerHTML = window.RELAXO_ADMIN.render(h);
+      if (window.RELAXO_ADMIN.after) window.RELAXO_ADMIN.after();
+      return;
+    }
+    document.body.classList.remove('in-admin');
+    $('#header').innerHTML = header();
+    $('#footer').innerHTML = footer();
+    let html = null;
+    for (const [re, fn] of ROUTES) {
+      const m = h.match(re);
+      if (m) { html = fn(m); break; }
+    }
+    if (html === null) html = notFound('');
+    const note = flash;
+    flash = '';
+    $('#app').innerHTML = note + html;
+    const bag = $('#bag');
+    if (bag) {
+      const n = state.cart.reduce((a, l) => a + l.qty, 0);
+      const here = location.hash || '#/';
+      const on = (h) => (here.indexOf(h) === 0 ? ' class="on"' : '');
+      bag.innerHTML = `<a href="#/shop"${on('#/shop')}>${ICON.shop}<span>Shop</span></a><a href="#/wishlist"${on('#/wishlist')}>${ICON.heart}<span>Saved</span></a><a href="#/cart"${on('#/cart')}>${ICON.bag}<b>${n}</b><span>Cart</span></a><a href="#/account"${on('#/account')}>${ICON.user}<span>Account</span></a>`;
+    }
+    startSlider();
+    renderChat();
+  }
+
+  const ACTIONS = {
+    slide(el) { const r = document.querySelector('.slider'); if (r && r._show) { r._show(r._get() + Number(el.dataset.dir)); clearInterval(slideTimer); } },
+    'slide-to'(el) { const r = document.querySelector('.slider'); if (r && r._show) { r._show(Number(el.dataset.i)); clearInterval(slideTimer); } },
+    'drawer-tab'(el) {
+      document.querySelectorAll('.drawer-tabs button').forEach((b) => b.classList.toggle('on', b === el));
+      document.querySelectorAll('.drawer-pane').forEach((p) => { p.hidden = p.dataset.pane !== el.dataset.tab; });
+    },
+    buyNow(el) {
+      const sel = document.querySelector('input[name=variant]:checked');
+      const vid = el.dataset.vid || (sel && sel.value);
+      const qEl = $('#qty');
+      const qty = Math.max(1, Math.min(99, parseInt((qEl && qEl.value) || '1', 10) || 1));
+      const p = productById(el.dataset.pid);
+      if (!p) return;
+      const v = variantOf(p, vid);
+      if (!v || v.stock <= 0) return toast('That option is out of stock.');
+      if (qty > v.stock) return toast(`Only ${v.stock} left in stock.`);
+      state.buyNow = { key: v.id, productId: p.id, variantId: v.id, qty };
+      save();
+      location.hash = '#/checkout';
+    },
+    menu(el) {
+      const m = document.getElementById('menu');
+      if (!m) return;
+      m.hidden = !m.hidden;
+      el.setAttribute('aria-expanded', String(!m.hidden));
+    },
+    add(el) {
+      const sel = document.querySelector('input[name=variant]:checked');
+      const vid = el.dataset.vid || (sel && sel.value);
+      const qEl = $('#qty');
+      const qty = Math.max(1, Math.min(99, parseInt((qEl && qEl.value) || '1', 10) || 1));
+      addToCart(el.dataset.pid, vid, qty);
+    },
+    qty(el) {
+      const line = state.cart.find((l) => l.key === el.dataset.key);
+      if (!line) return;
+      const next = line.qty + parseInt(el.dataset.d, 10);
+      if (next < 1) state.cart = state.cart.filter((l) => l !== line);
+      else {
+        const v = variantOf(productById(line.productId), line.variantId);
+        if (next > v.stock) return toast(`Only ${v.stock} left in stock.`);
+        line.qty = next;
+      }
+      save();
+      render();
+    },
+    remove(el) { state.cart = state.cart.filter((l) => l.key !== el.dataset.key); save(); render(); },
+    compare(el) {
+      const pid = el.dataset.pid;
+      if (state.compare.includes(pid)) state.compare = state.compare.filter((x) => x !== pid);
+      else if (state.compare.length >= 3) toast('You can compare up to 3 products.');
+      else state.compare.push(pid);
+      save();
+      render();
+    },
+    wish(el) {
+      const pid = el.dataset.pid;
+      if (state.wishlist.includes(pid)) state.wishlist = state.wishlist.filter((x) => x !== pid);
+      else state.wishlist.push(pid);
+      save();
+      render();
+    },
+    social(el) {
+      const prov = el.dataset.provider;
+      state.account = Object.assign({}, state.account, { loggedIn: true, name: 'Sample ' + prov + ' user', email: 'sample-' + prov.toLowerCase() + '@example.com' });
+      save();
+      render();
+    },
+    logout() {
+      state.account = Object.assign({}, state.account, { loggedIn: false, name: '', email: '' });
+      save();
+      render();
+    },
+    install() { if (!deferredInstall) return; deferredInstall.prompt(); deferredInstall = null; render(); },
+    'chat-toggle'() { chatOpen = !chatOpen; renderChat(); },
+    'pdp-photo'(el) { const box = document.querySelector('.pdp-img'); if (box) box.innerHTML = photo(el.dataset.src, 'Product photo'); },
+  };
+
+  const FORMS = {
+    'header-search'(f) {
+      const q = String(new FormData(f).get('q') || '').trim();
+      track('search', { q });
+      save();
+      location.hash = '#/shop?' + qs({ q });
+    },
+    'shop-filter'(f) {
+      const fd = new FormData(f);
+      const o = {};
+      ['q', 'cat', 'tag', 'sort'].forEach((k) => { const v = String(fd.get(k) || '').trim(); if (v) o[k] = v; });
+      if (o.q) { track('search', { q: o.q }); save(); }
+      location.hash = '#/shop?' + qs(o);
+    },
+    'cart-coupon'(f) {
+      state.cartCoupon = String(new FormData(f).get('coupon') || '').trim().toUpperCase();
+      save();
+      render();
+    },
+    checkout(f) { placeOrder(f); },
+    review(f) {
+      const fd = new FormData(f);
+      const author = String(fd.get('author') || '').trim();
+      const text = String(fd.get('text') || '').trim();
+      if (!author || !text) return toast('Add your name and review text.');
+      state.reviews.push({ id: 'R' + Date.now().toString(36), productId: f.dataset.pid, author, rating: parseInt(fd.get('rating'), 10) || 5, text, status: 'pending', at: today() });
+      fireWebhook('review.created', { productId: f.dataset.pid });
+      save();
+      flash = '<p class="notice">Thanks. Your review will show after the owner approves it.</p>';
+      render();
+    },
+    track(f) {
+      const fd = new FormData(f);
+      location.hash = '#/track?' + new URLSearchParams({ id: String(fd.get('id') || '').trim().toUpperCase(), phone: String(fd.get('phone') || '').trim() }).toString();
+    },
+    return(f) {
+      const fd = new FormData(f);
+      const id = String(fd.get('orderId') || '').trim().toUpperCase();
+      const reason = String(fd.get('reason') || '').trim();
+      if (!state.orders.find((o) => o.id === id)) return toast('Enter a valid order number.');
+      if (!reason) return toast('Tell us why you want to return or exchange.');
+      state.returns.unshift({ id: 'RT' + (state.returns.length + 1001), orderId: id, type: String(fd.get('type') || 'Return'), item: String(fd.get('item') || '').trim(), reason, status: 'Requested', at: today() });
+      save();
+      flash = '<p class="notice">Request received. Staff review it in Admin, then the status changes here.</p>';
+      render();
+    },
+    login(f) {
+      const fd = new FormData(f);
+      const name = String(fd.get('name') || '').trim();
+      const email = String(fd.get('email') || '').trim();
+      if (!name || !email) return toast('Enter your name and email.');
+      state.account = Object.assign({}, state.account, { loggedIn: true, name, email });
+      save();
+      render();
+    },
+    'buy-gift'(f) {
+      const amount = parseInt(new FormData(f).get('amount'), 10) || 500;
+      const rnd = (n) => Math.random().toString(36).slice(2, 2 + n).toUpperCase().padEnd(n, 'X');
+      const code = 'GC-' + rnd(4) + '-' + rnd(4);
+      state.giftCards.unshift({ code, balance: amount, initial: amount, createdAt: today() });
+      save();
+      flash = `<p class="notice">Gift card created in this demo. Code: <strong>${code}</strong>. Balance ${money(amount)}.</p>`;
+      render();
+    },
+    'check-gift'(f) {
+      const code = String(new FormData(f).get('code') || '').trim().toUpperCase();
+      const g = state.giftCards.find((x) => x.code === code);
+      flash = g ? `<p class="notice">Balance on ${esc(code)}: ${money(g.balance)}</p>` : '<p class="notice bad">Gift card not found.</p>';
+      render();
+    },
+    'b2b-apply'(f) {
+      const fd = new FormData(f);
+      const company = String(fd.get('company') || '').trim();
+      const email = String(fd.get('email') || '').trim();
+      if (!company || !email) return toast('Enter the company name and email.');
+      state.account = Object.assign({}, state.account, {
+        loggedIn: true, name: state.account.name || String(fd.get('contact') || '').trim(), email,
+        business: true, pending: true, businessName: company, licence: String(fd.get('licence') || '').trim(),
+      });
+      save();
+      flash = '<p class="notice">Application received. In this demo, the owner approves it in Admin under Reviews and B2B.</p>';
+      render();
+    },
+    contact(f) {
+      const fd = new FormData(f);
+      const name = String(fd.get('name') || '').trim();
+      const contact = String(fd.get('contact') || '').trim();
+      const text = String(fd.get('text') || '').trim();
+      if (!name || !contact || !text) return toast('Fill in name, contact and message.');
+      state.chat.push({ sessionId: 'C' + Date.now().toString(36), from: 'customer', text: `${name} (${contact}): ${text}`, at: new Date().toISOString() });
+      save();
+      flash = '<p class="notice">Thanks. Your message reached the staff inbox. Staff reply in Admin.</p>';
+      render();
+    },
+    chat(f) {
+      const fd = new FormData(f);
+      const text = String(fd.get('text') || '').trim();
+      if (!text) return;
+      const sid = chatSession();
+      const meta = state.chatMeta[sid] || (state.chatMeta[sid] = { name: '', phone: '', seen: '' });
+      const nm = String(fd.get('name') || '').trim(); const ph = String(fd.get('phone') || '').trim();
+      if (nm) meta.name = nm; if (ph) meta.phone = ph;
+      const first = !state.chat.some((m) => m.sessionId === sid);
+      state.chat.push({ sessionId: sid, from: 'customer', text, at: new Date().toISOString() });
+      if (!state.site.chatOnline) state.chat.push({ sessionId: sid, from: 'bot', text: botReply(text) + ' Our team will also reply here when we are back online.', at: new Date().toISOString() });
+      else if (first) state.chat.push({ sessionId: sid, from: 'bot', text: 'Thanks! A Relaxo team member will reply here in a few minutes.', at: new Date().toISOString() });
+      const i = $('#chat-input'); if (i) i.value = '';
+      save();
+      renderChat();
+    },
+  };
+
+  window.addEventListener('hashchange', () => {
+    const m = document.getElementById('menu'); if (m) m.hidden = true;
+    if (state.buyNow && location.hash.indexOf('#/checkout') !== 0) { state.buyNow = null; save(); }
+  });
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest && e.target.closest('[data-action]');
+    if (!el) return;
+    const fn = ACTIONS[el.dataset.action];
+    if (fn) { e.preventDefault(); fn(el, e); }
+  });
+  document.addEventListener('submit', (e) => {
+    const f = e.target.closest && e.target.closest('form[data-form]');
+    if (!f) return;
+    e.preventDefault();
+    const fn = FORMS[f.dataset.form];
+    if (fn) fn(f);
+  });
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t && t.name === 'variant') {
+      const m = (location.hash || '').match(/^#\/product\/([^/?]+)/);
+      const p = m && productBySlug(decodeURIComponent(m[1]));
+      const v = p && p.variants.find((x) => x.id === t.value);
+      const box = document.querySelector('.pdp-img');
+      if (p && v && box && !(p.images && p.images.length)) box.innerHTML = artFor(p, v.hex);
+    }
+  });
+  ['input', 'change'].forEach((evt) => document.addEventListener(evt, (e) => {
+    const f = e.target.closest && e.target.closest('form[data-form="checkout"]');
+    if (f) updateSummary(f);
+  }));
+  window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; render(); });
+  window.addEventListener('appinstalled', () => { deferredInstall = null; render(); });
+
+  /* Live updates: another tab (for example staff admin) changed the data. The live store uses a server
+     connection (WebSocket) for this; the demo uses the browser's storage event between tabs. */
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY || !e.newValue) return;
+    try { state = migrate(JSON.parse(e.newValue)); } catch (err) { return; }
+    const h = location.hash || '#/';
+    if (h.indexOf('#/admin') === 0) { if (window.RELAXO_ADMIN && window.RELAXO_ADMIN.onLiveUpdate) window.RELAXO_ADMIN.onLiveUpdate(); return; }
+    const active = document.activeElement;
+    if (active && active.closest && active.closest('#app form')) { renderChat(); return; }
+    renderChat();
+  });
+
+  window.RELAXO = {
+    get state() { return state; },
+    get CATEGORIES() { return state.categories; },
+    DEFAULT_SLIDES, defaultSite, art,
+    money, esc, today, track, save, render, toast, replaceState, reset: () => replaceState(R.seed()),
+    productById, stockOf, computeTotals, queueEmail, fireWebhook, isBusiness, returnPolicyDraft, defaultSettings,
+    setFlash(h) { flash = h; },
+  };
+
+  if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', render); else render();
+})();

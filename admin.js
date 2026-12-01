@@ -1,0 +1,1336 @@
+/* Relaxo demo admin. Staff roles, orders, stock, imports, coupons, reviews, returns, chat, purchasing,
+   POS, gift cards, analytics, email and webhooks (simulated), reports, backup, AI tools (demo templates), SEO. */
+(function () {
+  'use strict';
+
+  const RL = window.RELAXO;
+  const RD = window.RELAXO_DATA;
+  const money = RL.money;
+  const esc = RL.esc;
+  const today = RL.today;
+  const ROLE_KEY = 'relaxo-admin-role';
+  let flashAdmin = '';
+  let lastCsvMsg = '';
+  let lastReceipt = '';
+  let lastAi = '';
+  let lastSitemap = '';
+  let adminChat = null;
+
+  const GROUPS = [
+    ['Store editing', [['editor', 'Easy editor'], ['settings', 'Store settings'], ['categories', 'Categories'], ['products', 'Products']]],
+    ['Sales', [['dashboard', 'Dashboard'], ['orders', 'Orders'], ['payments', 'Payment verification'], ['returns', 'Returns'], ['coupons', 'Coupons'], ['giftcards', 'Gift cards'], ['pos', 'POS']]],
+    ['Customers', [['support', 'Live chat'], ['reviews', 'Reviews and B2B']]],
+    ['Advanced', [['import', 'Import and export'], ['po', 'Purchase orders'], ['analytics', 'Analytics'], ['email', 'Email and webhooks'], ['reports', 'Reports'], ['backup', 'Backup'], ['ai', 'AI tools (demo)'], ['staff', 'Staff and integrations'], ['seo', 'SEO and sitemap']]],
+  ];
+  const TABS = GROUPS.flatMap((g) => g[1]);
+  const ALL = TABS.map((t) => t[0]);
+  const PERMS = {
+    Owner: ALL,
+    Manager: ALL.filter((t) => t !== 'staff' && t !== 'backup'),
+    Inventory: ['dashboard', 'orders', 'products', 'categories', 'import', 'po', 'pos'],
+    Support: ['dashboard', 'orders', 'payments', 'returns', 'reviews', 'support'],
+  };
+  const COLOR_PRESETS = [['Navy', '#1D2B4F'], ['Sand', '#D9C8A9'], ['Forest', '#3E6B5C'], ['Charcoal', '#3A3D45'], ['Mustard', '#E0A030'], ['Black', '#1A1A1A'], ['Brown', '#7A4E3A'], ['Grey', '#9AA0A6'], ['Red', '#B5462F'], ['Blue', '#2F5DA8'], ['Cream', '#EFE6D2'], ['Orange', '#E57A2E'], ['Purple', '#6B4C9A'], ['Green', '#4F8A3C']]
+    .map(([n, h]) => [n, (RD.COLOR_HEX && RD.COLOR_HEX[n]) || h]);
+  const slugify = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'item';
+  let menuOpen = false;
+  let draft = { key: null, images: [] };
+  let lastUnread = 0;
+
+  /* Make phone photos small enough to store: longest side 900px, JPEG. */
+  function resizeImage(file, max) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onerror = reject;
+      r.onload = () => {
+        const img = new Image();
+        img.onerror = reject;
+        img.onload = () => {
+          const k = Math.min(1, (max || 900) / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/jpeg', 0.78));
+        };
+        img.src = r.result;
+      };
+      r.readAsDataURL(file);
+    });
+  }
+  const linkOptions = (cur) => {
+    const opts = [['#/shop', 'All products'], ...S().categories.map((c) => [`#/shop?cat=${c.slug}`, 'Category: ' + c.name]),
+      ['#/shop?tag=classic', 'Classic bean bags'], ['#/shop?tag=gaming', 'Gaming bean bags'], ['#/shop?tag=reading', 'Reading bean bags'], ['#/shop?tag=kids', 'Kids bean bags'], ['#/shop?tag=lounge', 'Lounge bean bags'], ['#/shop?tag=office', 'Office bean bags'],
+      ['#/bundles', 'Bundles'], ['#/gift-cards', 'Gift cards'], ['#/business', 'Business accounts'], ['#/contact', 'Contact page']];
+    if (cur && !opts.some((o) => o[0] === cur)) opts.push([cur, cur]);
+    return opts.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  };
+  const pic = (p) => (p.images && p.images.length ? `<img src="${esc(p.images[0])}" alt="">` : RL.art(p.category === 'covers' ? 'cover' : p.category === 'refills' ? 'refill' : p.category === 'bundles' ? 'bundle' : p.category === 'accessories' ? 'accessory' : (p.tags[0] || 'classic'), (p.variants[0] || {}).hex || '#1D2B4F', { label: p.name }));
+  const unreadFor = (sid) => {
+    const seen = (S().chatMeta[sid] || {}).seen || '';
+    return S().chat.filter((m) => m.sessionId === sid && m.from === 'customer' && m.at > seen).length;
+  };
+  const ST = () => S().settings;
+  const pendingPays = () => S().orders.filter((o) => o.manualPay && o.manualPay.status === 'pending');
+  const totalUnread = () => [...new Set(S().chat.map((m) => m.sessionId))].reduce((a, sid) => a + unreadFor(sid), 0);
+
+  const RETURN_NEXT = { Requested: 'Approved', Approved: 'Received', Received: 'Refunded' };
+  const STATUSES = ['Placed', 'Confirmed', 'Packed', 'Shipped', 'Delivered', 'Cancelled'];
+  const INTEGRATIONS = [
+    ['Payments: bKash, Nagad, card gateway', 'Live checkout payments', 'Merchant accounts and API keys from the owner'],
+    ['Courier: Pathao, Steadfast, RedX or own riders', 'Dispatch and delivery status', 'Courier account and API access'],
+    ['Email provider', 'Order and status emails', 'Provider account and a sending domain'],
+    ['SMS provider', 'Order and delivery messages', 'Provider account and sender ID'],
+    ['Social sign-in: Google, Facebook', 'Sign-in with social accounts', 'OAuth app registered by the owner'],
+    ['AI provider', 'Real product and support drafts', 'Server-side key only; never in the browser'],
+    ['Analytics', 'Conversion reporting', 'Owner analytics property'],
+    ['POS hardware', 'In-person sales', 'Vendor device and SDK'],
+  ];
+
+  const can = (tab) => (PERMS[role()] || []).includes(tab);
+  const role = () => sessionStorage.getItem(ROLE_KEY) || '';
+  const S = () => RL.state;
+  const kpi = (label, val) => `<div class="kpi"><span>${esc(label)}</span><strong>${val}</strong></div>`;
+  const findVariant = (vid) => {
+    for (const p of S().products) { const v = p.variants.find((x) => x.id === vid); if (v) return v; }
+    return null;
+  };
+  const allVariants = () => S().products.flatMap((p) => p.variants.map((v) => ({ id: v.id, label: p.name + ' · ' + v.label })));
+  const catSlugs = () => S().categories.map((c) => c.slug);
+  const nextProductId = () => 'P' + String(Math.max(0, ...S().products.map((p) => parseInt(p.id.slice(1), 10))) + 1).padStart(4, '0');
+
+  function downloadFile(name, type, text) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function downloadCsv(name, rows) {
+    const csv = rows.map((r) => r.map((c) => { const s = String(c == null ? '' : c); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\n');
+    downloadFile(name, 'text/csv', csv);
+  }
+
+  /* ---------- login ---------- */
+  function loginView() {
+    return `<section class="admin-login"><h1>Staff admin (demo)</h1>
+      <p class="muted">Pick a demo role. Each role sees only its own tabs. No password is checked in this demo.</p>
+      <form class="stack" data-aform="admin-login">
+        <label>Role <select name="role">${Object.keys(PERMS).map((r) => `<option>${r}</option>`).join('')}</select></label>
+        <button class="btn small">Enter admin</button>
+      </form>
+      <p><a href="#/">Back to the store</a></p></section>`;
+  }
+
+  /* ---------- tabs ---------- */
+  function dashboard() {
+    const orders = S().orders.filter((o) => o.status !== 'Cancelled');
+    const revenue = orders.reduce((a, o) => a + o.total, 0);
+    const aov = orders.length ? Math.round(revenue / orders.length) : 0;
+    const low = S().products.flatMap((p) => p.variants.filter((v) => v.stock <= 5).map((v) => ({ p, v })));
+    const chatSessions = new Set(S().chat.filter((m) => m.from === 'customer').map((m) => m.sessionId)).size;
+    const pendingRev = S().reviews.filter((r) => r.status === 'pending').length;
+    const days = [...new Set(orders.map((o) => o.createdAt))].sort().slice(-14);
+    const byDay = days.map((d) => orders.filter((o) => o.createdAt === d).reduce((a, o) => a + o.total, 0));
+    const max = Math.max(1, ...byDay);
+    const bars = byDay.map((v, i) => {
+      const h = Math.round((v / max) * 140);
+      const x = i * 34 + 10;
+      return `<rect x="${x}" y="${160 - h}" width="22" height="${h}" rx="2"><title>${days[i]}: ${money(v)}</title></rect><text x="${x + 11}" y="178" text-anchor="middle">${days[i].slice(8)}</text>`;
+    }).join('');
+    const top = {};
+    S().orders.forEach((o) => o.items.forEach((it) => { top[it.name] = (top[it.name] || 0) + it.qty; }));
+    const topList = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const jobs = [['payments', 'Verify payments', pendingPays().length ? pendingPays().length + ' waiting' : 'bKash, Nagad, Rocket'], ['products/new', 'Add a new product', 'Photos, price, colours and stock'], ['support', 'Reply to customers', totalUnread() ? totalUnread() + ' new message(s)' : 'Live chat inbox'], ['editor', 'Change homepage posters', 'Pictures, titles and offers'], ['orders', 'Update an order', 'Confirm, pack, ship'], ['categories', 'Edit categories', 'Add, rename, reorder'], ['products', 'Change a price or stock', 'Find a product and edit it']].filter(([k]) => can(k.split('/')[0]));
+    return `<h1>Dashboard</h1>
+      ${jobs.length ? `<section class="acard"><h2>What do you want to do?</h2><div class="jobs">${jobs.map(([k, t, d]) => `<a href="#/admin/${k}"><strong>${t}</strong><span>${d}</span></a>`).join('')}</div></section>` : ''}
+      <div class="kpis">${kpi('Orders (excl. cancelled)', orders.length)}${kpi('Revenue', money(revenue))}${kpi('Average order', money(aov))}${kpi('Pending reviews', pendingRev)}${kpi('Low-stock options', low.length)}${kpi('Chat customers', chatSessions)}</div>
+      <h2>Revenue by day (last ${days.length} days)</h2>
+      <svg class="chart" viewBox="0 0 ${days.length * 34 + 20} 190" role="img" aria-label="Revenue by day">${bars}</svg>
+      <div class="two">
+        <div><h2>Top products (units)</h2>${topList.length ? '<ol>' + topList.map(([n, q]) => `<li>${esc(n)}: ${q}</li>`).join('') + '</ol>' : '<p class="muted">No sales yet.</p>'}</div>
+        <div><h2>Low stock (5 or fewer)</h2>${low.length ? '<ul>' + low.slice(0, 8).map(({ p, v }) => `<li>${esc(p.name)} (${esc(v.label)}): ${v.stock}</li>`).join('') + '</ul>' : '<p class="muted">Nothing at 5 or fewer.</p>'}</div>
+      </div>`;
+  }
+
+  function orders() {
+    return `<h1>Orders</h1>
+      <p class="help">Change the status and the customer can see it on the Track order page.</p>
+      <ul class="olist">${S().orders.map((o) => `<li class="acard">
+        <div class="ohead"><strong>${esc(o.id)}</strong><span class="ototal">${money(o.total)}</span></div>
+        <p class="small">${esc(o.customer.name)} · <a href="tel:${esc(o.customer.phone)}">${esc(o.customer.phone)}</a></p>
+        <p class="small muted">${esc(o.createdAt)} · ${esc(o.channel)} · ${esc(o.payment)} (${esc(o.paymentStatus)})</p>
+        <p class="small muted">${o.items.map((it) => `${esc(it.name)} (${esc(it.label)}) × ${it.qty}`).join(', ')}</p>
+        ${o.manualPay ? `<p class="small ${o.manualPay.status === 'pending' ? 'low' : ''}">${esc(o.manualPay.method)} TrxID ${esc(o.manualPay.trxId)}: ${o.manualPay.status === 'pending' ? '<a href="#/admin/payments">waiting for verification</a>' : esc(o.manualPay.status)}</p>` : ''}
+        ${o.courier ? `<p class="small">Steadfast · consignment ${esc(o.courier.consignmentId)} · tracking ${esc(o.courier.tracking)}</p>` : ''}
+        <label>Status <select id="st-${esc(o.id)}" data-a-change="order-status" data-id="${esc(o.id)}">${STATUSES.map((st) => `<option ${st === o.status ? 'selected' : ''}>${st}</option>`).join('')}</select></label>
+        <div class="row wrap">
+          <a class="btn ghost small" href="#/invoice/${esc(o.id)}" target="_blank" rel="noopener">Invoice</a>
+          ${ST().steadfast.on && ST().steadfast.connected && !o.courier && o.delivery === 'Delivery' && o.status !== 'Delivered' ? `<button class="btn small" data-a="send-steadfast" data-id="${esc(o.id)}" ${o.manualPay && o.manualPay.status === 'pending' ? 'disabled title="Verify the payment first"' : ''}>Send to Steadfast</button>` : ''}
+        </div>
+      </li>`).join('') || '<li class="muted">No orders yet.</li>'}</ul>`;
+  }
+
+  function importView() {
+    return `<h1>Import and export</h1>
+      <p class="muted">CSV with a header row: <code>name,category,price,stock</code>. Category must be one of: ${S().categories.map((c) => c.slug).join(', ')}. Names must not contain commas.</p>
+      <form class="stack" data-aform="import-csv">
+        <label>Choose a CSV file <input type="file" accept=".csv,text/csv" data-a-change="csv-file"></label>
+        <label>CSV content <textarea name="csv" rows="8" required>name,category,price,stock
+Sample bean bag, bean-bags, 2990, 10
+Sample refill, refills, 390, 25</textarea></label>
+        <button class="btn small">Import products</button>
+      </form>
+      ${lastCsvMsg ? `<p class="notice">${esc(lastCsvMsg)}</p>` : ''}
+      <p><button class="btn ghost small" data-a="export-products">Export products (CSV)</button></p>`;
+  }
+
+  function coupons() {
+    return `<h1>Coupons</h1>
+      <form class="inline-form" data-aform="add-coupon">
+        <label>Code <input name="code" required placeholder="SUMMER15"></label>
+        <label>Type <select name="type"><option value="percent">Percent off</option><option value="fixed">Fixed amount off</option><option value="ship">Free delivery</option></select></label>
+        <label>Value <input name="value" type="number" min="0" value="10" required></label>
+        <label>Minimum cart (৳) <input name="min" type="number" min="0" value="0" required></label>
+        <button class="btn small">Add coupon</button>
+      </form>
+      <table><thead><tr><th scope="col">Code</th><th scope="col">Type</th><th scope="col">Value</th><th scope="col">Minimum</th><th scope="col">Status</th></tr></thead>
+      <tbody>${S().coupons.map((c) => `<tr><td>${esc(c.code)}</td><td>${esc(c.type)}</td><td>${c.value}</td><td>${money(c.min)}</td>
+        <td><button class="btn ghost small" data-a="toggle-coupon" data-id="${esc(c.code)}">${c.active ? 'Active: turn off' : 'Off: turn on'}</button></td></tr>`).join('')}</tbody></table>`;
+  }
+
+  function reviews() {
+    const b2b = S().account.business && S().account.pending
+      ? `<p>Business application from ${esc(S().account.businessName)} (${esc(S().account.email)}).</p><button class="btn small" data-a="approve-b2b">Approve business account</button>`
+      : '<p class="muted">No business applications waiting.</p>';
+    return `<h1>Reviews and B2B</h1>
+      <table><thead><tr><th scope="col">Product</th><th scope="col">Review</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+      <tbody>${S().reviews.map((r) => {
+        const p = RL.productById(r.productId);
+        return `<tr><td>${esc(p ? p.name : r.productId)}</td><td>${starsText(r.rating)} ${esc(r.text)}<br><span class="small muted">${esc(r.author)} · ${esc(r.at)}</span></td><td>${esc(r.status)}</td>
+          <td>${r.status === 'pending' ? `<button class="btn small" data-a="review" data-id="${r.id}" data-status="approved">Approve</button> <button class="btn ghost small" data-a="review" data-id="${r.id}" data-status="rejected">Reject</button>` : ''}</td></tr>`;
+      }).join('')}</tbody></table>
+      <h2>Business accounts</h2>${b2b}`;
+  }
+  const starsText = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
+
+  function returnsView() {
+    return `<h1>Returns</h1>
+      ${S().returns.length ? `<table><thead><tr><th scope="col">Request</th><th scope="col">Order</th><th scope="col">Type</th><th scope="col">Reason</th><th scope="col">Status</th><th scope="col">Next step</th></tr></thead><tbody>
+      ${S().returns.map((r) => `<tr><td>${esc(r.id)}</td><td>${esc(r.orderId)}</td><td>${esc(r.type)}</td><td>${esc(r.reason)}</td><td>${esc(r.status)}</td>
+        <td>${RETURN_NEXT[r.status] ? `<button class="btn small" data-a="return-next" data-id="${esc(r.id)}">Mark ${RETURN_NEXT[r.status].toLowerCase()}</button>` : 'Closed'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No return requests yet.</p>'}`;
+  }
+
+  function purchasing() {
+    return `<h1>Purchase orders and suppliers</h1>
+      <div class="two">
+        <form class="stack" data-aform="add-supplier"><h2>Add supplier</h2>
+          <label>Name <input name="name" required></label><label>Contact <input name="contact"></label><button class="btn small">Add supplier</button></form>
+        <form class="stack" data-aform="create-po"><h2>New purchase order</h2>
+          <label>Supplier <select name="supplier">${S().suppliers.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select></label>
+          <label>Product option <select name="variant">${allVariants().map((v) => `<option value="${esc(v.id)}">${esc(v.label)}</option>`).join('')}</select></label>
+          <label>Quantity <input name="qty" type="number" min="1" value="10" required></label>
+          <label>Unit cost (৳) <input name="cost" type="number" min="0" value="0" required></label>
+          <button class="btn small">Create purchase order</button></form>
+      </div>
+      <table><thead><tr><th scope="col">PO</th><th scope="col">Supplier</th><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+      <tbody>${S().purchaseOrders.map((po) => `<tr><td>${esc(po.id)}</td><td>${esc(po.supplier)}</td><td>${esc(po.item)}</td><td>${po.qty}</td><td>${esc(po.status)}</td>
+        <td>${po.status === 'Ordered' ? `<button class="btn small" data-a="po-receive" data-id="${esc(po.id)}">Mark received</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No purchase orders yet.</td></tr>'}</tbody></table>`;
+  }
+
+  function posView() {
+    return `<h1>POS (in-person sale)</h1>
+      <p class="muted">Demo only. A real POS needs the device vendor’s SDK and the owner’s hardware.</p>
+      <form class="inline-form" data-aform="pos-sale">
+        <label>Product option <select name="variant">${allVariants().map((v) => `<option value="${esc(v.id)}">${esc(v.label)}</option>`).join('')}</select></label>
+        <label>Quantity <input name="qty" type="number" min="1" value="1" required></label>
+        <button class="btn small">Record sale</button>
+      </form>
+      ${lastReceipt ? `<pre class="receipt">${esc(lastReceipt)}</pre>` : ''}`;
+  }
+
+  function giftcardsView() {
+    return `<h1>Gift cards</h1>
+      <form class="inline-form" data-aform="issue-gift">
+        <label>Amount (৳) <input name="amount" type="number" min="100" value="1000" required></label>
+        <button class="btn small">Issue gift card</button>
+      </form>
+      <table><thead><tr><th scope="col">Code</th><th scope="col">Initial</th><th scope="col">Balance</th><th scope="col">Created</th></tr></thead>
+      <tbody>${S().giftCards.map((g) => `<tr><td>${esc(g.code)}</td><td>${money(g.initial)}</td><td>${money(g.balance)}</td><td>${esc(g.createdAt)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">None yet.</td></tr>'}</tbody></table>`;
+  }
+
+  function analytics() {
+    const count = (n) => S().events.filter((e) => e.name === n).length;
+    const steps = [['view_item', 'Product views'], ['add_to_cart', 'Added to cart'], ['begin_checkout', 'Started checkout'], ['purchase', 'Orders placed']];
+    const searches = S().events.filter((e) => e.name === 'search').slice(-10).reverse();
+    let prev = 0;
+    const rows = steps.map(([k, label], i) => {
+      const c = count(k);
+      const rate = i === 0 || !prev ? '' : Math.round((c / prev) * 100) + '% of previous step';
+      prev = c;
+      return `<tr><td>${label}</td><td>${c}</td><td>${rate}</td></tr>`;
+    }).join('');
+    return `<h1>Analytics</h1>
+      <p class="muted">Events are recorded in this browser for the demo. Production reporting needs the owner’s analytics account, which is not connected.</p>
+      <table><thead><tr><th scope="col">Step</th><th scope="col">Count</th><th scope="col">Conversion</th></tr></thead><tbody>${rows}</tbody></table>
+      <h2>Recent searches</h2>${searches.length ? '<ul>' + searches.map((s) => `<li>${esc(s.params.q)}</li>`).join('') + '</ul>' : '<p class="muted">No searches yet.</p>'}`;
+  }
+
+  function emailView() {
+    return `<h1>Email and webhooks</h1>
+      <p class="muted">Emails and webhooks are simulated. Nothing is sent. Real sending needs the owner’s email provider and endpoint.</p>
+      <h2>Email templates</h2>
+      <table><thead><tr><th scope="col">Template</th><th scope="col">Status</th></tr></thead><tbody>${S().emailTemplates.map((t) => `<tr><td>${esc(t.name)}</td><td><button class="btn ghost small" data-a="toggle-email" data-id="${t.key}">${t.enabled ? 'On: turn off' : 'Off: turn on'}</button></td></tr>`).join('')}</tbody></table>
+      <h3>Email log (simulated)</h3>
+      <ul class="log">${S().emailLog.slice(0, 15).map((e) => `<li>${esc(e.at.slice(0, 16))} · ${esc(e.template)} → ${esc(e.to)} · ${esc(e.status)}</li>`).join('') || '<li class="muted">Nothing yet. Place an order to see one.</li>'}</ul>
+      <h2>Webhooks</h2>
+      <table><thead><tr><th scope="col">URL</th><th scope="col">Event</th><th scope="col">Action</th></tr></thead><tbody>${S().webhooks.map((w) => `<tr><td>${esc(w.url)}</td><td>${esc(w.event)}</td><td><button class="btn ghost small" data-a="test-webhook" data-id="${w.id}">Send test (simulated)</button></td></tr>`).join('')}</tbody></table>
+      <form class="inline-form" data-aform="add-webhook">
+        <label>URL (https) <input name="url" type="url" required placeholder="https://"></label>
+        <label>Event <select name="event"><option>order.created</option><option>order.status_changed</option><option>review.created</option><option>*</option></select></label>
+        <button class="btn small">Add webhook</button>
+      </form>
+      <ul class="log">${S().webhookLog.slice(0, 10).map((w) => `<li>${esc(w.at.slice(0, 16))} · ${esc(w.event)} → ${esc(w.url)} · ${esc(w.status)}</li>`).join('')}</ul>`;
+  }
+
+  function reportsView() {
+    return `<h1>Reports and exports</h1>
+      <p><button class="btn small" data-a="export-orders">Orders (CSV)</button> <button class="btn ghost small" data-a="export-sales">Sales by day (CSV)</button> <button class="btn ghost small" data-a="export-customers">Customers (CSV)</button></p>
+      <p class="muted">Exports are generated in this browser from the demo data.</p>`;
+  }
+
+  function backupView() {
+    return `<h1>Backup and migration</h1>
+      <p><button class="btn small" data-a="backup">Download backup (JSON)</button></p>
+      <form class="stack" data-aform="restore-form">
+        <label>Restore from a backup file <input type="file" accept="application/json,.json" data-a-change="restore-file"></label>
+      </form>
+      <h2>Migration steps (demo)</h2>
+      <ol>
+        <li>Export products from the old store as CSV, with name, category, price and stock columns.</li>
+        <li>Map the old categories to the store categories.</li>
+        <li>Use Import and export to load the file, then check the skipped-row messages.</li>
+        <li>Owner reviews the sample results and approves before go-live.</li>
+      </ol>
+      <p><button class="btn ghost small" data-a="reset">Reset demo data to samples</button></p>`;
+  }
+
+  function aiView() {
+    return `<h1>AI tools (demo)</h1>
+      <p class="notice">These are template generators for the demo, not an AI model. Connect an AI provider on the server before using real drafts. Review all text before publishing.</p>
+      <div class="two">
+        <form class="stack" data-aform="ai-desc"><h2>Product description</h2>
+          <label>Product <select name="pid">${S().products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
+          <label>Tone <select name="tone"><option value="warm">Warm</option><option value="simple">Simple</option><option value="premium">Premium</option></select></label>
+          <button class="btn small">Draft description</button></form>
+        <form class="stack" data-aform="ai-faq"><h2>FAQ draft</h2>
+          <label>Topic <select name="topic"><option value="delivery">Delivery time</option><option value="returns">Returns</option><option value="payment">Payment</option><option value="pickup">Store pickup</option></select></label>
+          <button class="btn small">Draft FAQ</button></form>
+      </div>
+      <form class="stack" data-aform="ai-summary"><h2>Sales summary</h2><button class="btn ghost small">Summarise sales and questions</button></form>
+      ${lastAi ? `<h2>Draft output</h2><pre class="receipt">${esc(lastAi)}</pre>` : ''}`;
+  }
+
+  function staffView() {
+    return `<h1>Staff and integrations</h1>
+      <h2>Staff</h2>
+      <form class="inline-form" data-aform="add-staff">
+        <label>Name <input name="name" required></label>
+        <label>Role <select name="role">${Object.keys(PERMS).map((r) => `<option>${r}</option>`).join('')}</select></label>
+        <button class="btn small">Add staff</button>
+      </form>
+      <ul>${S().staff.map((s) => `<li>${esc(s.name)} · ${esc(s.role)}</li>`).join('')}</ul>
+      <h2>Integrations</h2>
+      <p class="muted">Keys and secrets are added on the server, never in the browser. None of these is connected in the demo.</p>
+      <table><thead><tr><th scope="col">Service</th><th scope="col">Purpose</th><th scope="col">Status</th><th scope="col">Owner needs to provide</th></tr></thead>
+      <tbody>${INTEGRATIONS.map(([a, b, c]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td><td>Not connected (demo)</td><td>${esc(c)}</td></tr>`).join('')}</tbody></table>`;
+  }
+
+  function seoView() {
+    return `<h1>SEO and sitemap</h1>
+      <p class="muted">Product pages carry title, description and structured data. The demo uses # links; for search engines, production needs clean web paths (see the README).</p>
+      <form class="inline-form" data-aform="sitemap">
+        <label>Site address (https) <input name="base" type="url" value="https://example.com" required></label>
+        <button class="btn small">Generate sitemap</button>
+      </form>
+      ${lastSitemap ? `<p><button class="btn ghost small" data-a="download-sitemap">Download sitemap.xml</button></p><pre class="receipt">${esc(lastSitemap)}</pre>` : ''}`;
+  }
+
+
+  /* ---------- easy editor (no code needed) ---------- */
+  function editor() {
+    const st = S().site;
+    const sh = st.show;
+    return `<div class="ahead"><h1>Easy editor</h1><a class="btn ghost small" href="#/" target="_blank" rel="noopener">View store</a></div>
+      <p class="help">Change what customers see. Each box has its own Save button. Changes show on the store straight away.</p>
+
+      <section class="acard"><h2>Top offer bar</h2>
+        <form class="stack" data-aform="site-offer">
+          <label>Offer text <input name="offer" value="${esc(st.offer)}" placeholder="For example: Free delivery inside Dhaka"></label>
+          <label>Second line (computer screens only) <input name="note" value="${esc(st.note)}"></label>
+          <p class="help">Leave both empty to hide the bar.</p>
+          <button class="btn small">Save offer bar</button>
+        </form>
+      </section>
+
+      <section class="acard"><h2>Homepage posters</h2>
+        <p class="help">These change by themselves every few seconds. Add a photo to show it instead of the drawing. Best size: wide photo, about 1600 × 700.</p>
+        ${st.slides.map((sl, i) => `<form class="poster" data-aform="slide-save" data-i="${i}">
+          <div class="poster-prev" style="background:${esc(sl.bg)}${sl.image ? `;background-image:url('${esc(sl.image)}')` : ''}"><span>${esc(sl.title || 'Poster ' + (i + 1))}</span></div>
+          <div class="poster-fields">
+            <p class="poster-no">Poster ${i + 1} of ${st.slides.length}</p>
+            <label>Small text above title <input name="kicker" value="${esc(sl.kicker)}"></label>
+            <label>Title <input name="title" value="${esc(sl.title)}" required></label>
+            <label>Short line <input name="text" value="${esc(sl.text)}"></label>
+            <div class="two-col"><label>Button text <input name="cta" value="${esc(sl.cta)}"></label>
+              <label>Button opens <select name="link">${linkOptions(sl.link)}</select></label></div>
+            <div class="two-col"><label>Background colour <input type="color" name="bg" value="${esc(sl.bg)}"></label>
+              <label>Drawing (when no photo) <select name="kind">${['classic', 'reading', 'gaming', 'kids', 'lounge', 'office'].map((k) => `<option ${k === sl.kind ? 'selected' : ''}>${k}</option>`).join('')}</select></label></div>
+            <div class="row wrap">
+              <label class="upload">${sl.image ? 'Change photo' : 'Add photo'}<input type="file" accept="image/*" data-a-change="slide-image" data-i="${i}" hidden></label>
+              ${sl.image ? `<button type="button" class="btn ghost small" data-a="slide-noimg" data-i="${i}">Remove photo</button>` : ''}
+            </div>
+            <div class="row wrap">
+              <button class="btn small">Save poster</button>
+              <button type="button" class="btn ghost small" data-a="slide-move" data-i="${i}" data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move poster ${i + 1} up">↑ Up</button>
+              <button type="button" class="btn ghost small" data-a="slide-move" data-i="${i}" data-d="1" ${i === st.slides.length - 1 ? 'disabled' : ''} aria-label="Move poster ${i + 1} down">↓ Down</button>
+              <button type="button" class="btn ghost small danger" data-a="slide-del" data-i="${i}" ${st.slides.length < 2 ? 'disabled' : ''}>Delete</button>
+            </div>
+          </div>
+        </form>`).join('')}
+        <button class="btn small" data-a="slide-add">+ Add a poster</button>
+      </section>
+
+      <section class="acard"><h2>Homepage sections</h2>
+        <form class="stack" data-aform="site-show">
+          <p class="help">Untick a section to hide it from the homepage.</p>
+          ${[['categories', 'Top visited categories'], ['best', 'Best selling products'], ['all', 'All products (with tabs)'], ['trust', 'Customer reviews'], ['business', 'Business accounts banner']].map(([k, l]) => `<label class="check"><input type="checkbox" name="${k}" ${sh[k] ? 'checked' : ''}> ${l}</label>`).join('')}
+          <button class="btn small">Save sections</button>
+        </form>
+      </section>
+
+      <section class="acard"><h2>Contact details and footer</h2>
+        <form class="stack" data-aform="site-contact">
+          <label>Phone <input name="phone" type="tel" value="${esc(st.phone)}"></label>
+          <label>Email <input name="email" type="email" value="${esc(st.email)}"></label>
+          <label>Address <input name="address" value="${esc(st.address)}"></label>
+          <label>Facebook page link <input name="facebook" type="url" value="${esc(st.facebook)}" placeholder="https://facebook.com/..."></label>
+          <label>WhatsApp number <input name="whatsapp" type="tel" value="${esc(st.whatsapp)}" placeholder="8801XXXXXXXXX"></label>
+          <label>About text in footer <textarea name="about" rows="3">${esc(st.about)}</textarea></label>
+          <button class="btn small">Save contact details</button>
+        </form>
+      </section>
+
+      <section class="acard"><h2>Live chat</h2>
+        <form class="stack" data-aform="site-chat">
+          <label class="check"><input type="checkbox" name="online" ${st.chatOnline ? 'checked' : ''}> Staff are online (customers see "Online now")</label>
+          <label>Welcome message <input name="greeting" value="${esc(st.chatGreeting)}"></label>
+          <button class="btn small">Save chat settings</button>
+        </form>
+      </section>`;
+  }
+
+  /* ---------- categories ---------- */
+  function categoriesView() {
+    const list = S().categories;
+    const count = (slug) => S().products.filter((p) => p.category === slug).length;
+    return `<div class="ahead"><h1>Categories</h1></div>
+      <p class="help">Categories appear in the menu, the shop filter and the homepage. Type to rename (it saves when you leave the box). Use the arrows to change the order.</p>
+      <ul class="clist">${list.map((c, i) => {
+        const n = count(c.slug);
+        return `<li class="acard">
+          <div class="cthumb">${c.image ? `<img src="${esc(c.image)}" alt="">` : '<span>No photo</span>'}</div>
+          <div class="cfields">
+            <label>Name <input value="${esc(c.name)}" data-a-change="cat-field" data-slug="${esc(c.slug)}" data-field="name"></label>
+            <label>Bangla name <input lang="bn" value="${esc(c.nameBn || '')}" data-a-change="cat-field" data-slug="${esc(c.slug)}" data-field="nameBn"></label>
+            <p class="small muted">${n} product${n === 1 ? '' : 's'} · <a href="#/shop?cat=${esc(c.slug)}" target="_blank" rel="noopener">View on store</a></p>
+            <div class="row wrap">
+              <label class="upload small">${c.image ? 'Change photo' : 'Add photo'}<input type="file" accept="image/*" data-a-change="cat-image" data-slug="${esc(c.slug)}" hidden></label>
+              <button class="btn ghost small" data-a="cat-move" data-slug="${esc(c.slug)}" data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(c.name)} up">↑</button>
+              <button class="btn ghost small" data-a="cat-move" data-slug="${esc(c.slug)}" data-d="1" ${i === list.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(c.name)} down">↓</button>
+            </div>
+            <div class="row wrap">
+              ${n ? `<label class="small">Move its products to <select data-move-for="${esc(c.slug)}">${list.filter((x) => x.slug !== c.slug).map((x) => `<option value="${esc(x.slug)}">${esc(x.name)}</option>`).join('')}</select></label>` : ''}
+              <button class="btn ghost small danger" data-a="cat-del" data-slug="${esc(c.slug)}" ${list.length < 2 ? 'disabled' : ''}>Delete category</button>
+            </div>
+          </div>
+        </li>`;
+      }).join('')}</ul>
+      <section class="acard"><h2>Add a category</h2>
+        <form class="stack" data-aform="cat-add">
+          <label>Name <input name="name" required placeholder="For example: Sofa bean bags"></label>
+          <label>Bangla name (optional) <input name="nameBn" lang="bn"></label>
+          <button class="btn small">Add category</button>
+        </form>
+      </section>`;
+  }
+
+  /* ---------- products: list and step-by-step form ---------- */
+  function products(args) {
+    const mode = (args && args[0]) || '';
+    if (mode === 'new') return productForm(null);
+    if (mode === 'edit') return productForm(S().products.find((p) => p.id === args[1]));
+    return `<div class="ahead"><h1>Products</h1><a class="btn" href="#/admin/products/new">+ Add product</a></div>
+      <div class="pfilter">
+        <label class="sr" for="pf-q">Search products</label><input id="pf-q" type="search" placeholder="Search by name" data-a-input="filter-products">
+        <label class="sr" for="pf-c">Category</label><select id="pf-c" data-a-input="filter-products"><option value="">All categories</option>${S().categories.map((c) => `<option value="${esc(c.slug)}">${esc(c.name)}</option>`).join('')}</select>
+      </div>
+      <p class="help">${S().products.length} products. Tap Edit to change photos, price, colours or stock. You can also change the price right here.</p>
+      <ul class="plist">${S().products.map((p) => {
+        const stock = p.variants.reduce((a, v) => a + v.stock, 0);
+        return `<li data-name="${esc(p.name.toLowerCase())}" data-cat="${esc(p.category)}">
+          <a class="pthumb" href="#/admin/products/edit/${p.id}">${pic(p)}</a>
+          <div class="pinfo">
+            <strong>${esc(p.name)}</strong>
+            <span class="small muted">${esc((S().categories.find((c) => c.slug === p.category) || {}).name || p.category)} · ${p.variants.length} option${p.variants.length === 1 ? '' : 's'} · <span class="${stock <= 5 ? 'low' : ''}">${stock} in stock</span>${p.images && p.images.length ? '' : ' · <span class="low">No photo</span>'}</span>
+            <label class="price-edit">৳ <input class="narrow" type="number" min="1" value="${p.price}" data-a-change="price" data-id="${p.id}" aria-label="Price for ${esc(p.name)}"></label>
+          </div>
+          <div class="pact"><a class="btn small" href="#/admin/products/edit/${p.id}">Edit</a><button class="btn ghost small danger" data-a="product-del" data-id="${p.id}">Delete</button></div>
+        </li>`;
+      }).join('')}</ul>`;
+  }
+
+  function productForm(p) {
+    const key = p ? p.id : 'new';
+    if (draft.key !== key) draft = { key, images: p && p.images ? p.images.slice() : [] };
+    const has = (name) => p && p.variants.find((v) => v.label === name);
+    const presetNames = COLOR_PRESETS.map((c) => c[0]);
+    const custom = p ? p.variants.filter((v) => !presetNames.includes(v.label) && v.label !== 'Standard') : [];
+    const single = p && p.variants.length === 1 && p.variants[0].label === 'Standard' ? p.variants[0].stock : '';
+    return `<p><a href="#/admin/products">← Back to products</a></p>
+      <h1>${p ? 'Edit product' : 'Add a product'}</h1>
+      <form class="pform" data-aform="product-save" data-id="${p ? p.id : ''}" novalidate>
+        <section class="acard"><h2>1. Photos</h2>
+          <p class="help">Add up to 6 photos. The first photo is the main one. Phone photos are fine: they are made smaller automatically.</p>
+          <div id="draft-photos" class="draft-photos"></div>
+          <label class="upload">+ Add photos<input type="file" accept="image/*" multiple data-a-change="product-photos" hidden></label>
+        </section>
+        <section class="acard"><h2>2. Name and category</h2>
+          <label>Product name <input name="name" required value="${esc(p ? p.name : '')}" placeholder="For example: Gummy bean bag XXL, grey"></label>
+          <label>Category <select name="category">${S().categories.map((c) => `<option value="${esc(c.slug)}" ${p && p.category === c.slug ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+          <p class="help">Need a new category? <a href="#/admin/categories">Add one here</a>.</p>
+        </section>
+        <section class="acard"><h2>3. Price</h2>
+          <div class="two-col">
+            <label>Selling price (৳) <input name="price" type="number" min="1" inputmode="numeric" required value="${p ? p.price : ''}"></label>
+            <label>Regular price (৳, optional) <input name="compareAt" type="number" min="1" inputmode="numeric" value="${p && p.compareAt ? p.compareAt : ''}"></label>
+          </div>
+          <p class="help">Fill in the regular price to show a discount badge, for example −15%.</p>
+        </section>
+        <section class="acard"><h2>4. Colours and stock</h2>
+          <p class="help">Tick each colour you sell and type how many you have. If the product has no colours, leave all unticked and use the box at the bottom.</p>
+          <div class="colours">${COLOR_PRESETS.map(([n, h]) => { const v = has(n); return `<label class="colour"><input type="checkbox" name="c-${n}" ${v ? 'checked' : ''}><i style="background:${h}"></i><span>${n}</span><input type="number" min="0" inputmode="numeric" name="s-${n}" value="${v ? v.stock : ''}" placeholder="Qty" aria-label="${n} stock"></label>`; }).join('')}
+          ${custom.map((v, k) => `<label class="colour"><input type="checkbox" name="cc-on-${k}" checked><i style="background:${esc(v.hex)}"></i><input name="cc-name-${k}" value="${esc(v.label)}" aria-label="Colour name"><input type="hidden" name="cc-hex-${k}" value="${esc(v.hex)}"><input type="number" min="0" name="cc-stock-${k}" value="${v.stock}" aria-label="${esc(v.label)} stock"></label>`).join('')}</div>
+          <details class="more"><summary>Add another colour</summary>
+            <div class="two-col"><label>Colour name <input name="newColName"></label><label>Colour <input type="color" name="newColHex" value="#888888"></label></div>
+            <label>Quantity <input type="number" min="0" name="newColStock" inputmode="numeric"></label>
+          </details>
+          <label>Stock if the product has no colours <input name="stockSingle" type="number" min="0" inputmode="numeric" value="${single}"></label>
+        </section>
+        <section class="acard"><h2>5. Description</h2>
+          <label>Description <textarea name="description" rows="4" placeholder="Size, fabric, filling, care">${esc(p ? p.description : '')}</textarea></label>
+          <label class="check"><input type="checkbox" name="bestSeller" ${p && p.bestSeller ? 'checked' : ''}> Show as best seller (HOT tag)</label>
+        </section>
+        <div id="pform-errors" class="notice bad" hidden tabindex="-1"></div>
+        <div class="savebar"><button class="btn">Save product</button><a class="btn ghost" href="#/admin/products">Cancel</a></div>
+      </form>`;
+  }
+  function drawDraft() {
+    const box = document.getElementById('draft-photos');
+    if (!box) return;
+    box.innerHTML = draft.images.length ? draft.images.map((src, i) => `<figure><img src="${esc(src)}" alt="Photo ${i + 1}">${i === 0 ? '<span class="main">Main</span>' : `<button type="button" class="link" data-a="draft-first" data-i="${i}">Make main</button>`}<button type="button" class="x" data-a="draft-remove" data-i="${i}" aria-label="Remove photo ${i + 1}">✕</button></figure>`).join('') : '<p class="muted small">No photos yet. The store shows a drawing until you add one.</p>';
+  }
+
+  /* ---------- live chat inbox ---------- */
+  function support(args) {
+    const sessions = [...new Set(S().chat.map((m) => m.sessionId))]
+      .map((sid) => ({ sid, last: S().chat.filter((m) => m.sessionId === sid).slice(-1)[0] }))
+      .sort((a, b) => (b.last.at > a.last.at ? 1 : -1));
+    const sel = args && args[0] && sessions.some((x) => x.sid === args[0]) ? args[0] : (adminChat && sessions.some((x) => x.sid === adminChat) ? adminChat : '');
+    const online = S().site.chatOnline;
+    const who = (sid) => { const m = S().chatMeta[sid] || {}; return m.name || ('Visitor ' + sid.slice(-4).toUpperCase()); };
+    const fmt = (iso) => { try { const d = new Date(iso); return d.toLocaleDateString() === new Date().toLocaleDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString(); } catch (e) { return ''; } };
+    if (sel) {
+      const meta = S().chatMeta[sel] || (S().chatMeta[sel] = { name: '', phone: '', seen: '' });
+      meta.seen = new Date().toISOString();
+      RL.save();
+    }
+    const msgs = sel ? S().chat.filter((m) => m.sessionId === sel) : [];
+    const meta = sel ? S().chatMeta[sel] : {};
+    const quick = ['Thanks for messaging Relaxo! How can I help?', 'Delivery inside Dhaka takes 1–2 days.', 'Please share your full address and mobile number.', 'Your order is confirmed. Thank you!'];
+    return `<div class="ahead"><h1>Live chat</h1>
+        <label class="switch"><input type="checkbox" data-a-change="chat-online" ${online ? 'checked' : ''}><span>${online ? 'You are online' : 'You are offline'}</span></label></div>
+      <p class="help">New messages appear here by themselves. When you are offline, customers get an automatic reply.</p>
+      ${!sessions.length ? '<p class="muted">No chats yet. Open the store in another tab and send a message to try it.</p>' : `
+      <div class="chatbox ${sel ? 'has-sel' : ''}">
+        <ul class="convos">${sessions.map(({ sid, last }) => { const u = unreadFor(sid); return `<li><a href="#/admin/support/${esc(sid)}" ${sid === sel ? 'aria-current="true"' : ''}>
+          <span class="cname">${esc(who(sid))}${u ? ` <b class="ubadge">${u}</b>` : ''}</span>
+          <span class="ctime">${fmt(last.at)}</span>
+          <span class="clast">${last.from === 'agent' ? 'You: ' : ''}${esc(last.text.slice(0, 70))}</span></a></li>`; }).join('')}</ul>
+        <div class="convo">${sel ? `
+          <div class="convo-head"><a class="back-link" href="#/admin/support">← All chats</a><strong>${esc(who(sel))}</strong>${meta.phone ? `<a href="tel:${esc(meta.phone)}">${esc(meta.phone)}</a>` : ''}</div>
+          <div class="convo-log" id="convo-log">${msgs.map((m) => `<p class="bub ${m.from}">${esc(m.text)}<time>${m.from === 'agent' ? 'You' : m.from === 'bot' ? 'Auto reply' : esc(who(sel))} · ${fmt(m.at)}</time></p>`).join('')}</div>
+          <div class="quick">${quick.map((q) => `<button type="button" class="qchip" data-a="quick-reply" data-text="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+          <form class="reply" data-aform="chat-reply">
+            <input type="hidden" name="session" value="${esc(sel)}">
+            <label class="sr" for="reply-text">Reply</label><textarea id="reply-text" name="text" rows="2" required placeholder="Type your reply"></textarea>
+            <button class="btn">Send</button>
+          </form>
+          <p><button type="button" class="link small" data-a="draft-reply" data-text="${esc(([...msgs].reverse().find((m) => m.from === 'customer') || {}).text || '')}">Suggest a reply (demo)</button></p>` : '<p class="muted pick">Choose a chat on the left.</p>'}</div>
+      </div>`}`;
+  }
+
+
+  /* ---------- store settings ---------- */
+  function settingsView() {
+    const st = ST();
+    const box = (title, inner, form) => `<section class="acard"><h2>${title}</h2><form class="stack" data-aform="${form}">${inner}<button class="btn small">Save</button></form></section>`;
+    const onoff = (name, on, label) => `<label class="check"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}> ${label}</label>`;
+    const sf = st.steadfast;
+    return `<div class="ahead"><h1>Store settings</h1><a class="btn ghost small" href="#/" target="_blank" rel="noopener">View store</a></div>
+      <p class="help">Each box saves on its own. Changes apply to the store and checkout straight away.</p>
+      ${box('Business', `<label>Business name <input name="businessName" required value="${esc(st.businessName)}"></label>
+        <p class="help">Shown on invoices, policies and emails. Phone, email and address are in Easy editor → Contact details.</p>`, 'set-business')}
+
+      <section class="acard"><h2>Delivery charges</h2>
+        <form class="stack" data-aform="set-delivery">
+          <div class="zones">${st.zones.map((z, i) => `<div class="zone-row">
+            <label>Area <input name="zone-${i}" value="${esc(z.zone)}" required></label>
+            <label>Charge (৳) <input name="fee-${i}" type="number" min="0" inputmode="numeric" value="${esc(z.fee)}" required></label>
+            <label>Delivery time <input name="eta-${i}" value="${esc(z.eta || '')}" placeholder="1–2 days"></label>
+            <button type="button" class="btn ghost small danger" data-a="zone-del" data-i="${i}" ${st.zones.length < 2 ? 'disabled' : ''} aria-label="Remove ${esc(z.zone)}">Remove</button>
+          </div>`).join('')}</div>
+          <button type="button" class="btn ghost small" data-a="zone-add">+ Add an area</button>
+          <div class="two-col">
+            <label>Free delivery for orders from (৳) <input name="freeOver" type="number" min="0" value="${st.freeOver || ''}" placeholder="Empty = never free"></label>
+            <label>Cash-on-delivery fee (৳) <input name="codFee" type="number" min="0" value="${st.codFee || ''}" placeholder="Empty = no fee"></label>
+          </div>
+          ${onoff('pickup', st.pickup, 'Allow store pickup')}
+          <button class="btn small">Save delivery</button>
+        </form>
+      </section>
+
+      <section class="acard"><h2>Payments</h2>
+        <form class="stack" data-aform="set-pay">
+          <p class="help">For bKash, Nagad and Rocket, customers send money to your number and type the transaction ID. You check each one in <a href="#/admin/payments">Payment verification</a> before confirming the order. A method only shows at checkout when it is on and has a number.</p>
+          ${onoff('cod', st.pay.cod.on, '<strong>Cash on delivery</strong>')}
+          ${['bkash', 'nagad', 'rocket'].map((k) => { const m = st.pay[k]; const nm = { bkash: 'bKash', nagad: 'Nagad', rocket: 'Rocket' }[k]; return `<div class="paym">
+            ${onoff(k + '-on', m.on, `<strong>${nm}</strong>`)}
+            <div class="two-col">
+              <label>${nm} number <input name="${k}-number" type="tel" inputmode="numeric" value="${esc(m.number)}" placeholder="${k === 'rocket' ? '12 digits, for example 01XXXXXXXXXX' : '01XXXXXXXXX'}"></label>
+              <label>Account type <select name="${k}-type">${['Personal', 'Agent', 'Merchant'].map((t) => `<option ${t === m.type ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+            </div></div>`; }).join('')}
+          <button class="btn small">Save payments</button>
+        </form>
+      </section>
+
+      <section class="acard"><h2>Returns</h2>
+        <form class="stack" data-aform="set-returns">
+          ${onoff('on', st.returns.on, 'Accept returns and exchanges')}
+          <div class="two-col">
+            <label>Return window (days after delivery) <input name="days" type="number" min="0" value="${st.returns.days}"></label>
+            <label>Refunds are given as <select name="refund">${['Store credit', 'bKash', 'Nagad', 'Bank transfer', 'Cash'].map((r) => `<option ${r === st.returns.refund ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
+          </div>
+          <label>Who pays return delivery? <select name="shipPaidBy">${[['Customer', 'Customer'], ['Relaxo', 'The shop'], ['Depends', 'Customer, unless damaged or wrong']].map(([v, l]) => `<option value="${v}" ${v === st.returns.shipPaidBy ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label>Policy text (customers see this) <textarea name="policy" rows="9">${esc(st.returns.policy)}</textarea></label>
+          <div class="row wrap"><button class="btn small">Save returns</button><button type="button" class="btn ghost small" data-a="policy-redraft">Rewrite the policy from these settings</button></div>
+          <p class="help">The policy was drafted for you. Read it and change anything before launch. It is not legal advice.</p>
+        </form>
+      </section>
+
+      ${box('Wholesale (business accounts)', `${onoff('on', st.wholesale.on, 'Offer wholesale pricing to approved business accounts')}
+        <div class="two-col"><label>Minimum quantity per item <input name="minQty" type="number" min="1" value="${st.wholesale.minQty}"></label>
+        <label>Discount (%) <input name="pct" type="number" min="1" max="90" value="${st.wholesale.pct}"></label></div>
+        <p class="help">Approve business applications in Reviews and B2B.</p>`, 'set-wholesale')}
+
+      ${box('Loyalty points', `${onoff('on', st.loyalty.on, 'Customers earn points on orders')}
+        <div class="two-col"><label>Points earned per ৳100 spent <input name="earnPer100" type="number" min="0" step="1" value="${st.loyalty.earnPer100}"></label>
+        <label>Value of 1 point (৳) <input name="pointValue" type="number" min="0.01" step="0.01" value="${st.loyalty.pointValue}"></label></div>
+        <label>Minimum points before they can be used <input name="minRedeem" type="number" min="0" value="${st.loyalty.minRedeem}"></label>
+        <p class="help">Example now: ৳10,000 order earns ${Math.floor(10000 / 100) * st.loyalty.earnPer100} points, worth ${money(Math.floor(Math.floor(10000 / 100) * st.loyalty.earnPer100 * st.loyalty.pointValue))}.</p>`, 'set-loyalty')}
+
+      ${box('Gift cards', `${onoff('on', st.gift.on, 'Sell gift cards')}
+        <label>Amounts customers can choose (৳, separated by commas) <input name="amounts" value="${esc(st.gift.amounts.join(', '))}"></label>
+        <p class="help">See or create gift cards in Sales → Gift cards.</p>`, 'set-gift')}
+
+      <section class="acard"><h2>Steadfast courier</h2>
+        <form class="stack" data-aform="set-steadfast" autocomplete="off">
+          ${onoff('on', sf.on, 'Send orders to Steadfast from the Orders page')}
+          <p class="help">${sf.connected ? `Connected${sf.keyHint ? ' (key ending ' + esc(sf.keyHint) + ')' : ''}${sf.testedAt ? ', tested ' + esc(sf.testedAt) : ''}.` : 'Not connected yet.'} Find your API key and secret key in the Steadfast merchant panel, under API.</p>
+          <div class="two-col">
+            <label>API key <input name="apiKey" type="password" autocomplete="off" placeholder="${sf.connected ? 'Saved. Type only to replace it' : ''}"></label>
+            <label>Secret key <input name="secretKey" type="password" autocomplete="off"></label>
+          </div>
+          <p class="help"><strong>In this demo the keys are not stored</strong>: it only pretends to connect. On the live store, keys are sent once to the secure server and can never be read back from this page.</p>
+          <button class="btn small">Save and test connection</button>
+        </form>
+      </section>`;
+  }
+
+  /* ---------- manual payment verification ---------- */
+  function paymentsView() {
+    const pend = pendingPays();
+    const done = S().orders.filter((o) => o.manualPay && o.manualPay.status !== 'pending').slice(0, 20);
+    const card = (o) => { const m = o.manualPay; const dup = S().orders.filter((x) => x !== o && x.manualPay && x.manualPay.trxId === m.trxId).length; return `<li class="acard paycard">
+      <div class="ohead"><strong>${esc(o.id)}</strong><span class="ototal">${money(m.amount)}</span></div>
+      <p class="small">${esc(m.method)} to ${esc(m.to)} · from <a href="tel:${esc(m.sender)}">${esc(m.sender)}</a></p>
+      <p class="trx">TrxID <strong>${esc(m.trxId)}</strong> <button type="button" class="link small" data-a="copy" data-text="${esc(m.trxId)}">Copy</button></p>
+      ${dup ? '<p class="notice bad small">This TrxID is also on another order. Check carefully.</p>' : ''}
+      <p class="small muted">${esc(o.customer.name)} · ${esc(o.customer.phone)} · ${esc(new Date(m.at).toLocaleString())}</p>
+      ${m.status === 'pending' ? `<p class="help">Open your ${esc(m.method)} app or statement. Check that ${money(m.amount)} arrived from ${esc(m.sender)} with this TrxID.</p>
+      <div class="row wrap"><button class="btn small" data-a="pay-ok" data-id="${esc(o.id)}">Received: confirm order</button>
+        <label class="small">Reason if not found <input data-reason="${esc(o.id)}" placeholder="For example: amount does not match"></label>
+        <button class="btn ghost small danger" data-a="pay-no" data-id="${esc(o.id)}">Not received</button></div>`
+      : `<p class="small ${m.status === 'verified' ? '' : 'low'}">${m.status === 'verified' ? 'Verified' : 'Rejected'} by ${esc(m.by || '')} · ${esc(m.doneAt ? new Date(m.doneAt).toLocaleString() : '')}${m.reason ? ' · ' + esc(m.reason) : ''}</p>`}
+    </li>`; };
+    return `<h1>Payment verification</h1>
+      <p class="help">Customers who pay by bKash, Nagad or Rocket appear here. Confirm only after you see the money in your account. Confirming moves the order to "Confirmed". Rejecting tells the customer to call you.</p>
+      <h2>Waiting (${pend.length})</h2>
+      <ul class="olist">${pend.map(card).join('') || '<li class="muted">Nothing waiting.</li>'}</ul>
+      <h2 style="margin-top:22px">Recently checked</h2>
+      <ul class="olist">${done.map(card).join('') || '<li class="muted">None yet.</li>'}</ul>`;
+  }
+
+  const VIEWS = {
+    editor, settings: settingsView, payments: paymentsView, categories: categoriesView,
+    dashboard, orders, products, import: importView, coupons, reviews, returns: returnsView, support,
+    po: purchasing, pos: posView, giftcards: giftcardsView, analytics, email: emailView, reports: reportsView,
+    backup: backupView, ai: aiView, staff: staffView, seo: seoView,
+  };
+
+  /* ---------- actions ---------- */
+  function setOrderStatus(id, status) {
+    const o = S().orders.find((x) => x.id === id);
+    if (!o || o.status === status) return;
+    const prev = o.status;
+    if (status === 'Cancelled' && prev !== 'Cancelled') o.items.forEach((it) => { const v = findVariant(it.variantId); if (v) v.stock += it.qty; });
+    if (prev === 'Cancelled' && status !== 'Cancelled') o.items.forEach((it) => { const v = findVariant(it.variantId); if (v) v.stock -= it.qty; });
+    o.status = status;
+    if (status !== 'Cancelled' && !o.timeline.some((t) => t.status === status)) o.timeline.push({ status, at: today() });
+    if (status === 'Shipped') RL.queueEmail('shipping_update', o.customer.email || o.customer.phone, `Order ${o.id} shipped`);
+    RL.fireWebhook('order.status_changed', { orderId: o.id, status });
+    RL.save();
+    flashAdmin = `<p class="notice">Order ${esc(o.id)} set to ${esc(status)}.</p>`;
+  }
+
+  function importCsv(text) {
+    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length < 2) return 'Add a header row and at least one product row.';
+    const header = lines[0].split(',').map((h) => h.trim().toLowerCase());
+    const idx = (k) => header.indexOf(k);
+    if ([idx('name'), idx('category'), idx('price'), idx('stock')].some((i) => i < 0)) return 'The header must include name, category, price and stock.';
+    const valid = [];
+    const errors = [];
+    lines.slice(1).forEach((line, i) => {
+      const c = line.split(',').map((x) => x.trim());
+      const name = c[idx('name')];
+      const cat = c[idx('category')];
+      const price = parseInt(c[idx('price')], 10);
+      const stock = parseInt(c[idx('stock')], 10);
+      const row = i + 2;
+      if (!name) errors.push(`Row ${row}: name is empty.`);
+      else if (!catSlugs().includes(cat)) errors.push(`Row ${row}: unknown category "${cat}".`);
+      else if (!(price > 0)) errors.push(`Row ${row}: price must be more than 0.`);
+      else if (!(stock >= 0)) errors.push(`Row ${row}: stock must be 0 or more.`);
+      else valid.push({ name, cat, price, stock });
+    });
+    valid.forEach((v) => {
+      const id = nextProductId();
+      S().products.push({
+        id, slug: v.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + id.toLowerCase(),
+        name: v.name, category: v.cat, price: v.price, compareAt: null, rating: 0, reviewCount: 0, tags: [v.cat],
+        description: 'Imported sample product. Replace with approved copy.',
+        variants: [{ id: id + '-std', label: 'Standard', hex: '#D9C8A9', stock: v.stock }], bestSeller: false,
+      });
+    });
+    RL.save();
+    return `Imported ${valid.length} product(s).` + (errors.length ? ' Skipped: ' + errors.join(' ') : '');
+  }
+
+  function sitemapXml(base) {
+    const root = base.replace(/\/$/, '');
+    const paths = ['/', '/shop', '/bundles', '/gift-cards', '/business']
+      .concat(S().products.map((p) => '/product/' + p.slug))
+      .concat(RD.CAMPAIGNS.map((c) => '/campaign/' + c.slug))
+      .concat(Object.keys(RD.POLICIES).map((k) => '/policy/' + k));
+    return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+      paths.map((p) => `  <url><loc>${esc(root + p)}</loc></url>`).join('\n') + '\n</urlset>';
+  }
+
+  function draftReply(text) {
+    return `Hello, thank you for your message about "${text.slice(0, 80)}". [Demo draft: staff must check the order before sending.] Please share your order number so we can check the status for you.`;
+  }
+
+  const savedFlash = (what) => { flashAdmin = `<p class="notice">${esc(what)} saved. <a href="#/" target="_blank" rel="noopener">View store</a></p>`; };
+  const ACT = {
+    'admin-logout'() { sessionStorage.removeItem(ROLE_KEY); RL.render(); },
+    'admin-menu'() { menuOpen = !menuOpen; const side = document.querySelector('.admin'); if (side) side.classList.toggle('menu-open', menuOpen); },
+    'slide-add'() {
+      S().site.slides.push({ kicker: '', title: 'New poster', text: '', cta: 'Shop now', link: '#/shop', bg: '#1D2B4F', kind: 'classic', image: '' });
+      RL.save(); savedFlash('New poster'); RL.render();
+    },
+    'slide-move'(el) {
+      const i = +el.dataset.i, j = i + +el.dataset.d, a = S().site.slides;
+      if (j < 0 || j >= a.length) return;
+      [a[i], a[j]] = [a[j], a[i]]; RL.save(); RL.render();
+    },
+    'slide-del'(el) {
+      if (S().site.slides.length < 2) return;
+      if (!confirm('Delete this poster?')) return;
+      S().site.slides.splice(+el.dataset.i, 1); RL.save(); savedFlash('Posters'); RL.render();
+    },
+    'slide-noimg'(el) { S().site.slides[+el.dataset.i].image = ''; RL.save(); RL.render(); },
+    'cat-move'(el) {
+      const a = S().categories, i = a.findIndex((c) => c.slug === el.dataset.slug), j = i + +el.dataset.d;
+      if (i < 0 || j < 0 || j >= a.length) return;
+      [a[i], a[j]] = [a[j], a[i]]; RL.save(); RL.render();
+    },
+    'cat-del'(el) {
+      const slug = el.dataset.slug;
+      const c = S().categories.find((x) => x.slug === slug);
+      if (!c || S().categories.length < 2) return;
+      const sel = document.querySelector(`[data-move-for="${slug}"]`);
+      const n = S().products.filter((p) => p.category === slug).length;
+      if (!confirm(n ? `Delete "${c.name}" and move its ${n} products to the chosen category?` : `Delete "${c.name}"?`)) return;
+      if (n && sel) S().products.forEach((p) => { if (p.category === slug) p.category = sel.value; });
+      S().categories = S().categories.filter((x) => x.slug !== slug);
+      RL.save(); flashAdmin = `<p class="notice">Category "${esc(c.name)}" deleted.</p>`; RL.render();
+    },
+    'product-del'(el) {
+      const p = S().products.find((x) => x.id === el.dataset.id);
+      if (!p || !confirm(`Delete "${p.name}"? This cannot be undone.`)) return;
+      S().products = S().products.filter((x) => x !== p);
+      RL.save(); flashAdmin = `<p class="notice">"${esc(p.name)}" deleted.</p>`; RL.render();
+    },
+    'draft-remove'(el) { draft.images.splice(+el.dataset.i, 1); drawDraft(); },
+    'draft-first'(el) { const [x] = draft.images.splice(+el.dataset.i, 1); draft.images.unshift(x); drawDraft(); },
+    'zone-add'() { ST().zones.push({ zone: 'New area', fee: 0, eta: '' }); RL.save(); RL.render(); },
+    'zone-del'(el) { if (ST().zones.length < 2) return; ST().zones.splice(+el.dataset.i, 1); RL.save(); RL.render(); },
+    'policy-redraft'() {
+      const f = document.querySelector('form[data-aform="set-returns"]');
+      if (f) readReturns(f);
+      if (!confirm('Replace the policy text with a new draft from these settings?')) return;
+      ST().returns.policy = RL.returnPolicyDraft(ST());
+      RL.save(); savedFlash('New policy draft'); RL.render();
+    },
+    copy(el) { try { navigator.clipboard.writeText(el.dataset.text); RL.toast('Copied'); } catch (e) { RL.toast(el.dataset.text); } },
+    'pay-ok'(el) {
+      const o = S().orders.find((x) => x.id === el.dataset.id);
+      if (!o || !o.manualPay) return;
+      Object.assign(o.manualPay, { status: 'verified', by: role(), doneAt: new Date().toISOString(), reason: '' });
+      o.paymentStatus = 'Paid (verified)';
+      if (o.status === 'Placed') setOrderStatus(o.id, 'Confirmed');
+      RL.queueEmail('order_confirmation', o.customer.email || o.customer.phone, `Payment received for ${o.id}`);
+      RL.save(); flashAdmin = `<p class="notice">Payment for ${esc(o.id)} verified. The order is now Confirmed.</p>`; RL.render();
+    },
+    'pay-no'(el) {
+      const o = S().orders.find((x) => x.id === el.dataset.id);
+      if (!o || !o.manualPay) return;
+      const r = document.querySelector(`[data-reason="${el.dataset.id}"]`);
+      if (!confirm(`Mark the payment for ${o.id} as not received? The customer will be asked to call you.`)) return;
+      Object.assign(o.manualPay, { status: 'rejected', by: role(), doneAt: new Date().toISOString(), reason: r ? r.value.trim() : '' });
+      o.paymentStatus = 'Payment not found';
+      RL.save(); flashAdmin = `<p class="notice">Payment for ${esc(o.id)} marked as not received.</p>`; RL.render();
+    },
+    'send-steadfast'(el) {
+      const o = S().orders.find((x) => x.id === el.dataset.id);
+      if (!o || o.courier) return;
+      const n = Math.floor(100000 + Math.random() * 900000);
+      o.courier = { name: 'Steadfast', consignmentId: 'SF' + n, tracking: 'RB' + n.toString(36).toUpperCase(), sentAt: new Date().toISOString(), cod: /Due on delivery/.test(o.paymentStatus) ? o.total : 0 };
+      if (['Placed', 'Confirmed'].includes(o.status)) setOrderStatus(o.id, 'Packed');
+      RL.save(); flashAdmin = `<p class="notice">${esc(o.id)} sent to Steadfast (demo). Consignment ${esc(o.courier.consignmentId)}, cash to collect ${money(o.courier.cod)}.</p>`; RL.render();
+    },
+    'quick-reply'(el) { const t = document.getElementById('reply-text'); if (t) { t.value = el.dataset.text; t.focus(); } },
+    'approve-b2b'() {
+      const a = S().account;
+      a.pending = false;
+      RL.save();
+      flashAdmin = '<p class="notice">Business account approved. Business pricing now applies to this demo account.</p>';
+      RL.render();
+    },
+    review(el) {
+      const r = S().reviews.find((x) => x.id === el.dataset.id);
+      if (!r) return;
+      r.status = el.dataset.status;
+      RL.save();
+      flashAdmin = `<p class="notice">Review ${esc(r.status)}.</p>`;
+      RL.render();
+    },
+    'toggle-coupon'(el) {
+      const c = S().coupons.find((x) => x.code === el.dataset.id);
+      if (c) { c.active = !c.active; RL.save(); RL.render(); }
+    },
+    'return-next'(el) {
+      const r = S().returns.find((x) => x.id === el.dataset.id);
+      if (!r || !RETURN_NEXT[r.status]) return;
+      r.status = RETURN_NEXT[r.status];
+      RL.save();
+      RL.render();
+    },
+    'open-chat'(el) { adminChat = el.dataset.id; RL.render(); },
+    'draft-reply'(el) {
+      const ta = el.closest('form').querySelector('textarea');
+      if (ta) ta.value = draftReply(el.dataset.text || '');
+    },
+    'po-receive'(el) {
+      const po = S().purchaseOrders.find((x) => x.id === el.dataset.id);
+      if (!po || po.status !== 'Ordered') return;
+      const v = findVariant(po.variantId);
+      if (v) v.stock += po.qty;
+      po.status = 'Received';
+      RL.save();
+      RL.render();
+    },
+    'toggle-email'(el) {
+      const t = S().emailTemplates.find((x) => x.key === el.dataset.id);
+      if (t) { t.enabled = !t.enabled; RL.save(); RL.render(); }
+    },
+    'test-webhook'(el) {
+      const w = S().webhooks.find((x) => x.id === el.dataset.id);
+      if (!w) return;
+      S().webhookLog.unshift({ at: new Date().toISOString(), url: w.url, event: 'test', status: 'Simulated (not sent)', payload: '{"test":true}' });
+      RL.save();
+      RL.render();
+    },
+    'export-products'() {
+      downloadCsv('relaxo-products.csv', [['name', 'category', 'price', 'stock']].concat(S().products.map((p) => [p.name, p.category, p.price, p.variants.reduce((a, v) => a + v.stock, 0)])));
+    },
+    'export-orders'() {
+      downloadCsv('relaxo-orders.csv', [['order', 'date', 'customer', 'phone', 'total', 'payment', 'status']].concat(S().orders.map((o) => [o.id, o.createdAt, o.customer.name, o.customer.phone, o.total, o.payment, o.status])));
+    },
+    'export-sales'() {
+      const by = {};
+      S().orders.filter((o) => o.status !== 'Cancelled').forEach((o) => { by[o.createdAt] = (by[o.createdAt] || 0) + o.total; });
+      downloadCsv('relaxo-sales-by-day.csv', [['date', 'revenue']].concat(Object.keys(by).sort().map((d) => [d, by[d]])));
+    },
+    'export-customers'() {
+      const seen = {};
+      S().orders.forEach((o) => { const k = o.customer.phone; if (!seen[k]) seen[k] = { name: o.customer.name, email: o.customer.email, orders: 0 }; seen[k].orders += 1; });
+      downloadCsv('relaxo-customers.csv', [['name', 'phone', 'email', 'orders']].concat(Object.entries(seen).map(([ph, c]) => [c.name, ph, c.email, c.orders])));
+    },
+    backup() {
+      downloadFile('relaxo-demo-backup.json', 'application/json', JSON.stringify(S(), null, 2));
+    },
+    reset() {
+      if (confirm('Reset all demo data to the sample set? This clears orders and changes in this browser.')) RL.reset();
+    },
+    'download-sitemap'() { downloadFile('sitemap.xml', 'application/xml', lastSitemap); },
+  };
+
+  const CHANGE = {
+    'slide-image'(el) {
+      const file = el.files && el.files[0];
+      if (!file) return;
+      const i = +el.dataset.i;
+      const form = el.closest('form');
+      if (form) readSlide(form, S().site.slides[i]);
+      resizeImage(file, 1600).then((src) => { S().site.slides[i].image = src; if (RL.save()) savedFlash('Poster photo'); RL.render(); })
+        .catch(() => { flashAdmin = '<p class="notice bad">That file could not be read. Choose a JPG or PNG photo.</p>'; RL.render(); });
+    },
+    'cat-field'(el) {
+      const c = S().categories.find((x) => x.slug === el.dataset.slug);
+      if (!c) return;
+      const v = el.value.trim();
+      if (el.dataset.field === 'name' && !v) { el.value = c.name; return; }
+      c[el.dataset.field] = v; RL.save(); RL.toast('Saved');
+    },
+    'cat-image'(el) {
+      const file = el.files && el.files[0];
+      const c = S().categories.find((x) => x.slug === el.dataset.slug);
+      if (!file || !c) return;
+      resizeImage(file, 700).then((src) => { c.image = src; RL.save(); RL.render(); })
+        .catch(() => { flashAdmin = '<p class="notice bad">That file could not be read. Choose a JPG or PNG photo.</p>'; RL.render(); });
+    },
+    'product-photos'(el) {
+      const files = [...(el.files || [])].slice(0, Math.max(0, 6 - draft.images.length));
+      if (!files.length) { RL.toast('You can add up to 6 photos.'); return; }
+      const box = document.getElementById('draft-photos'); if (box) box.insertAdjacentHTML('beforeend', '<p class="small muted" id="ph-wait">Preparing photos…</p>');
+      Promise.all(files.map((f) => resizeImage(f, 900).catch(() => null))).then((list) => { list.filter(Boolean).forEach((src) => draft.images.push(src)); drawDraft(); el.value = ''; });
+    },
+    'chat-online'(el) { S().site.chatOnline = el.checked; RL.save(); RL.render(); },
+    'order-status'(el) { setOrderStatus(el.dataset.id, el.value); RL.render(); },
+    price(el) {
+      const p = S().products.find((x) => x.id === el.dataset.id);
+      if (!p) return;
+      p.price = Math.max(1, parseInt(el.value, 10) || p.price);
+      RL.save();
+      RL.render();
+    },
+    stock(el) {
+      const v = findVariant(el.dataset.id);
+      if (!v) return;
+      v.stock = Math.max(0, parseInt(el.value, 10) || 0);
+      RL.save();
+      RL.render();
+    },
+    'csv-file'(el) {
+      const file = el.files && el.files[0];
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = () => { const ta = el.closest('form').querySelector('textarea'); if (ta) ta.value = r.result; };
+      r.readAsText(file);
+    },
+    'restore-file'(el) {
+      const file = el.files && el.files[0];
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = () => {
+        let s = null;
+        try { s = JSON.parse(r.result); } catch (e) { s = null; }
+        if (!s || s.version !== 1 || !Array.isArray(s.products)) {
+          flashAdmin = '<p class="notice bad">That file is not a valid Relaxo demo backup.</p>';
+          RL.render();
+          return;
+        }
+        if (confirm('Replace all demo data with this backup?')) RL.replaceState(s);
+      };
+      r.readAsText(file);
+    },
+  };
+
+  function readSlide(f, sl) {
+    const fd = new FormData(f);
+    ['kicker', 'title', 'text', 'cta', 'link', 'bg', 'kind'].forEach((k) => { if (fd.has(k)) sl[k] = String(fd.get(k) || '').trim(); });
+  }
+  const num = (v, d) => { const n = parseFloat(v); return isFinite(n) && n >= 0 ? n : d; };
+  function readReturns(f) {
+    const fd = new FormData(f), r = ST().returns;
+    r.on = fd.has('on'); r.days = Math.round(num(fd.get('days'), r.days)); r.refund = String(fd.get('refund') || r.refund); r.shipPaidBy = String(fd.get('shipPaidBy') || r.shipPaidBy);
+    r.policy = String(fd.get('policy') || '').trim() || r.policy;
+  }
+  const AFORMS = {
+    'set-business'(f) { const v = String(new FormData(f).get('businessName') || '').trim(); if (!v) return; ST().businessName = v; RL.save(); savedFlash('Business name'); RL.render(); },
+    'set-delivery'(f) {
+      const fd = new FormData(f);
+      ST().zones = ST().zones.map((z, i) => ({ zone: String(fd.get('zone-' + i) || z.zone).trim() || z.zone, fee: Math.round(num(fd.get('fee-' + i), z.fee)), eta: String(fd.get('eta-' + i) || '').trim() }));
+      ST().freeOver = Math.round(num(fd.get('freeOver'), 0)); ST().codFee = Math.round(num(fd.get('codFee'), 0)); ST().pickup = fd.has('pickup');
+      RL.save(); savedFlash('Delivery charges'); RL.render();
+    },
+    'set-pay'(f) {
+      const fd = new FormData(f), P = ST().pay, bad = [];
+      P.cod.on = fd.has('cod');
+      ['bkash', 'nagad', 'rocket'].forEach((k) => {
+        const n = String(fd.get(k + '-number') || '').replace(/[\s-]/g, '');
+        const ok = !n || (k === 'rocket' ? /^01[3-9]\d{9}$/.test(n) : /^01[3-9]\d{8}$/.test(n));
+        if (!ok) bad.push(k === 'rocket' ? 'Rocket numbers have 12 digits (your mobile number plus one digit).' : `The ${k === 'bkash' ? 'bKash' : 'Nagad'} number must be 11 digits, starting 01.`);
+        else P[k].number = n;
+        P[k].on = fd.has(k + '-on'); P[k].type = String(fd.get(k + '-type') || 'Personal');
+      });
+      if (!P.cod.on && !['bkash', 'nagad', 'rocket'].some((k) => P[k].on && P[k].number)) bad.push('Turn on at least one payment method, or customers cannot check out.');
+      RL.save();
+      flashAdmin = bad.length ? `<div class="notice bad">${bad.map((b) => `<p>${esc(b)}</p>`).join('')}</div>` : '<p class="notice">Payments saved.</p>';
+      RL.render();
+    },
+    'set-returns'(f) { readReturns(f); RL.save(); savedFlash('Returns'); RL.render(); },
+    'set-wholesale'(f) { const fd = new FormData(f), w = ST().wholesale; w.on = fd.has('on'); w.minQty = Math.max(1, Math.round(num(fd.get('minQty'), w.minQty))); w.pct = Math.min(90, Math.max(1, num(fd.get('pct'), w.pct))); RL.save(); savedFlash('Wholesale'); RL.render(); },
+    'set-loyalty'(f) { const fd = new FormData(f), l = ST().loyalty; l.on = fd.has('on'); l.earnPer100 = Math.round(num(fd.get('earnPer100'), l.earnPer100)); l.pointValue = num(fd.get('pointValue'), l.pointValue) || l.pointValue; l.minRedeem = Math.round(num(fd.get('minRedeem'), l.minRedeem)); RL.save(); savedFlash('Loyalty points'); RL.render(); },
+    'set-gift'(f) { const fd = new FormData(f), g = ST().gift; g.on = fd.has('on'); const a = String(fd.get('amounts') || '').split(/[,\s]+/).map((x) => parseInt(x, 10)).filter((x) => x > 0); if (a.length) g.amounts = [...new Set(a)].sort((x, y) => x - y); RL.save(); savedFlash('Gift cards'); RL.render(); },
+    'set-steadfast'(f) {
+      const fd = new FormData(f), sf = ST().steadfast;
+      const key = String(fd.get('apiKey') || '').trim(), sec = String(fd.get('secretKey') || '').trim();
+      sf.on = fd.has('on');
+      if (key || sec) {
+        if (!key || !sec) { flashAdmin = '<p class="notice bad">Enter both the API key and the secret key.</p>'; return RL.render(); }
+        sf.connected = true; sf.keyHint = key.slice(-4); sf.testedAt = new Date().toLocaleString();
+      }
+      f.reset();
+      RL.save(); flashAdmin = `<p class="notice">${sf.connected ? 'Steadfast settings saved. Connection test passed (demo).' : 'Saved. Add your keys to connect.'}</p>`; RL.render();
+    },
+    'site-offer'(f) { const fd = new FormData(f); S().site.offer = String(fd.get('offer') || '').trim(); S().site.note = String(fd.get('note') || '').trim(); RL.save(); savedFlash('Offer bar'); RL.render(); },
+    'slide-save'(f) { readSlide(f, S().site.slides[+f.dataset.i]); RL.save(); savedFlash('Poster'); RL.render(); },
+    'site-show'(f) { const fd = new FormData(f); Object.keys(S().site.show).forEach((k) => { S().site.show[k] = fd.has(k); }); RL.save(); savedFlash('Homepage sections'); RL.render(); },
+    'site-contact'(f) { const fd = new FormData(f); ['phone', 'email', 'address', 'facebook', 'whatsapp', 'about'].forEach((k) => { S().site[k] = String(fd.get(k) || '').trim(); }); RL.save(); savedFlash('Contact details'); RL.render(); },
+    'site-chat'(f) { const fd = new FormData(f); S().site.chatOnline = fd.has('online'); S().site.chatGreeting = String(fd.get('greeting') || '').trim() || 'Hi! How can we help?'; RL.save(); savedFlash('Chat settings'); RL.render(); },
+    'cat-add'(f) {
+      const fd = new FormData(f);
+      const name = String(fd.get('name') || '').trim();
+      if (!name) return;
+      let slug = slugify(name); let k = 2;
+      while (S().categories.some((c) => c.slug === slug)) slug = slugify(name) + '-' + k++;
+      S().categories.push({ slug, name, nameBn: String(fd.get('nameBn') || '').trim(), image: '' });
+      RL.save(); flashAdmin = `<p class="notice">Category "${esc(name)}" added. Add a photo below if you like.</p>`; RL.render();
+    },
+    'product-save'(f) {
+      const fd = new FormData(f);
+      const errs = [];
+      const name = String(fd.get('name') || '').trim();
+      const price = parseInt(fd.get('price'), 10);
+      const cmpRaw = parseInt(fd.get('compareAt'), 10);
+      if (!name) errs.push('Type a product name.');
+      if (!(price > 0)) errs.push('Type a selling price above 0.');
+      const old = f.dataset.id ? S().products.find((x) => x.id === f.dataset.id) : null;
+      const id = old ? old.id : nextProductId();
+      const keepId = (label) => { const v = old && old.variants.find((x) => x.label === label); return v ? v.id : `${id}-${slugify(label)}`; };
+      const variants = [];
+      COLOR_PRESETS.forEach(([n, h]) => { if (fd.has('c-' + n)) variants.push({ id: keepId(n), label: n, hex: h, stock: Math.max(0, parseInt(fd.get('s-' + n), 10) || 0) }); });
+      for (let k = 0; fd.has('cc-name-' + k); k++) {
+        const label = String(fd.get('cc-name-' + k) || '').trim();
+        if (fd.has('cc-on-' + k) && label) variants.push({ id: keepId(label), label, hex: String(fd.get('cc-hex-' + k)), stock: Math.max(0, parseInt(fd.get('cc-stock-' + k), 10) || 0) });
+      }
+      const nn = String(fd.get('newColName') || '').trim();
+      if (nn) variants.push({ id: keepId(nn), label: nn, hex: String(fd.get('newColHex') || '#888888'), stock: Math.max(0, parseInt(fd.get('newColStock'), 10) || 0) });
+      if (!variants.length) {
+        const st = parseInt(fd.get('stockSingle'), 10);
+        if (!(st >= 0)) errs.push('Tick at least one colour, or type the stock in the last box.');
+        else variants.push({ id: keepId('Standard'), label: 'Standard', hex: '#D9C8A9', stock: st });
+      }
+      const box = document.getElementById('pform-errors');
+      if (errs.length) { if (box) { box.hidden = false; box.innerHTML = errs.map((e) => `<p>${esc(e)}</p>`).join(''); box.focus(); } return; }
+      const data = {
+        name, category: String(fd.get('category')), price, compareAt: cmpRaw > price ? cmpRaw : null,
+        description: String(fd.get('description') || '').trim() || 'Sample copy. Replace with approved product copy.',
+        bestSeller: fd.has('bestSeller'), variants, images: draft.images.slice(),
+      };
+      if (old) Object.assign(old, data);
+      else {
+        let slug = slugify(name); let k = 2;
+        while (S().products.some((p) => p.slug === slug)) slug = slugify(name) + '-' + k++;
+        S().products.push(Object.assign({ id, slug, rating: 0, reviewCount: 0, tags: [String(fd.get('category'))] }, data));
+      }
+      if (!RL.save()) return;
+      draft = { key: null, images: [] };
+      flashAdmin = `<p class="notice">"${esc(name)}" saved. <a href="#/product/${esc(old ? old.slug : S().products[S().products.length - 1].slug)}" target="_blank" rel="noopener">See it on the store</a></p>`;
+      location.hash = '#/admin/products';
+      RL.render();
+    },
+    'admin-login'(f) {
+      sessionStorage.setItem(ROLE_KEY, String(new FormData(f).get('role') || 'Support'));
+      location.hash = '#/admin';
+      RL.render();
+    },
+    'add-product'(f) {
+      const fd = new FormData(f);
+      const name = String(fd.get('name') || '').trim();
+      const price = parseInt(fd.get('price'), 10);
+      const stock = parseInt(fd.get('stock'), 10);
+      if (!name || !(price > 0) || !(stock >= 0)) { flashAdmin = '<p class="notice bad">Enter a name, a price above 0 and a stock figure.</p>'; return RL.render(); }
+      const id = nextProductId();
+      S().products.push({
+        id, slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + id.toLowerCase(), name,
+        category: String(fd.get('category')), price, compareAt: null, rating: 0, reviewCount: 0, tags: [String(fd.get('category'))],
+        description: 'Sample copy. Replace with approved product copy.', variants: [{ id: id + '-std', label: 'Standard', hex: '#D9C8A9', stock }], bestSeller: false,
+      });
+      RL.save();
+      flashAdmin = `<p class="notice">Added ${esc(name)}.</p>`;
+      RL.render();
+    },
+    'import-csv'(f) {
+      lastCsvMsg = importCsv(String(new FormData(f).get('csv') || ''));
+      RL.render();
+    },
+    'add-coupon'(f) {
+      const fd = new FormData(f);
+      const code = String(fd.get('code') || '').trim().toUpperCase();
+      if (!code) return;
+      if (S().coupons.some((c) => c.code === code)) { flashAdmin = '<p class="notice bad">That code already exists.</p>'; return RL.render(); }
+      S().coupons.push({ code, type: String(fd.get('type')), value: Number(fd.get('value')) || 0, min: Number(fd.get('min')) || 0, active: true });
+      RL.save();
+      RL.render();
+    },
+    'chat-reply'(f) {
+      const fd = new FormData(f);
+      const text = String(fd.get('text') || '').trim();
+      if (!text) return;
+      S().chat.push({ sessionId: String(fd.get('session')), from: 'agent', text, at: new Date().toISOString() });
+      RL.save();
+      RL.render();
+      const t = document.getElementById('reply-text'); if (t) t.focus();
+    },
+    'add-supplier'(f) {
+      const fd = new FormData(f);
+      const name = String(fd.get('name') || '').trim();
+      if (!name) return;
+      S().suppliers.push({ id: 'S' + (S().suppliers.length + 1), name, contact: String(fd.get('contact') || '').trim() });
+      RL.save();
+      RL.render();
+    },
+    'create-po'(f) {
+      const fd = new FormData(f);
+      const sup = S().suppliers.find((s) => s.id === String(fd.get('supplier')));
+      const v = findVariant(String(fd.get('variant')));
+      const qty = parseInt(fd.get('qty'), 10);
+      if (!sup || !v || !(qty > 0)) return;
+      const p = S().products.find((x) => x.variants.includes(v));
+      S().purchaseOrders.unshift({ id: 'PO-' + (S().purchaseOrders.length + 1001), supplier: sup.name, variantId: v.id, item: (p ? p.name : '') + ' · ' + v.label, qty, unitCost: Number(fd.get('cost')) || 0, status: 'Ordered', at: today() });
+      RL.save();
+      RL.render();
+    },
+    'pos-sale'(f) {
+      const fd = new FormData(f);
+      const v = findVariant(String(fd.get('variant')));
+      const qty = parseInt(fd.get('qty'), 10);
+      if (!v || !(qty > 0)) return;
+      if (v.stock < qty) { flashAdmin = `<p class="notice bad">Only ${v.stock} in stock for that option.</p>`; return RL.render(); }
+      const p = S().products.find((x) => x.variants.includes(v));
+      const unit = p.price;
+      v.stock -= qty;
+      const id = 'RB' + (1000 + S().orders.length + 1);
+      S().orders.unshift({
+        id, createdAt: today(), channel: 'POS', customer: { name: 'Walk-in customer', phone: '', email: '', zone: '', address: '' },
+        delivery: 'In store', pickupPoint: null, items: [{ productId: p.id, variantId: v.id, name: p.name, label: v.label, qty, unit }],
+        subtotal: unit * qty, discount: 0, shipping: 0, codFee: 0, giftUsed: 0, loyaltyUsed: 0, total: unit * qty,
+        payment: 'Cash (POS)', paymentStatus: 'Paid', status: 'Delivered', timeline: [{ status: 'Placed', at: today() }, { status: 'Delivered', at: today() }], poNumber: null,
+      });
+      RL.save();
+      lastReceipt = `Receipt ${id}\n${p.name} · ${v.label}\n${qty} x ${money(unit)} = ${money(unit * qty)}\nPaid: cash (POS demo)`;
+      RL.render();
+    },
+    'issue-gift'(f) {
+      const amount = parseInt(new FormData(f).get('amount'), 10);
+      if (!(amount >= 100)) return;
+      const rnd = (n) => Math.random().toString(36).slice(2, 2 + n).toUpperCase().padEnd(n, 'X');
+      S().giftCards.unshift({ code: 'GC-' + rnd(4) + '-' + rnd(4), balance: amount, initial: amount, createdAt: today() });
+      RL.save();
+      RL.render();
+    },
+    'add-webhook'(f) {
+      const url = String(new FormData(f).get('url') || '').trim();
+      const event = String(new FormData(f).get('event') || '*');
+      if (!/^https:\/\//.test(url)) { flashAdmin = '<p class="notice bad">Use an https:// address.</p>'; return RL.render(); }
+      S().webhooks.push({ id: 'W' + (S().webhooks.length + 1), url, event, active: true });
+      RL.save();
+      RL.render();
+    },
+    'ai-desc'(f) {
+      const fd = new FormData(f);
+      const p = RL.productById(String(fd.get('pid')));
+      const tone = String(fd.get('tone'));
+      if (!p) return;
+      const lead = { warm: 'Sink in and unwind.', simple: 'A simple, comfortable seat.', premium: 'Made for a calm, considered room.' }[tone] || '';
+      lastAi = `${lead} The ${p.name} is sample copy for the Relaxo range.\n[Demo template text, not an AI model. Replace with approved copy.]`;
+      RL.render();
+    },
+    'ai-faq'(f) {
+      const topic = String(new FormData(f).get('topic'));
+      const faq = {
+        delivery: 'Q: How long does delivery take?\nA: [Sample] About 1 day in Dhaka and 2–3 days outside Dhaka. Owner to confirm.',
+        returns: 'Q: Can I return an item?\nA: [Sample] Requests are made on the Returns page. Owner policy to confirm the window and conditions.',
+        payment: 'Q: Which payment methods are accepted?\nA: [Sample] Cash on delivery, bKash and Nagad once live. Owner to confirm.',
+        pickup: 'Q: Can I collect my order?\nA: [Sample] Choose store pickup at checkout. Pickup points are placeholders.',
+      }[topic];
+      lastAi = faq || '';
+      RL.render();
+    },
+    'ai-summary'() {
+      const o = S().orders.filter((x) => x.status !== 'Cancelled');
+      const rev = o.reduce((a, x) => a + x.total, 0);
+      const top = {};
+      S().orders.forEach((x) => x.items.forEach((i) => { top[i.name] = (top[i.name] || 0) + i.qty; }));
+      const best = Object.entries(top).sort((a, b) => b[1] - a[1])[0];
+      const q = S().chat.filter((m) => m.from === 'customer').slice(-5).map((m) => m.text).join(' | ');
+      lastAi = `Orders (excluding cancelled): ${o.length}. Revenue: ${money(rev)}. Top product: ${best ? best[0] + ' (' + best[1] + ' units)' : 'none yet'}.\nRecent customer questions: ${q || 'none yet'}.\n[Demo summary computed from the sample data. An AI model would write this in prose.]`;
+      RL.render();
+    },
+    'add-staff'(f) {
+      const fd = new FormData(f);
+      const name = String(fd.get('name') || '').trim();
+      if (!name) return;
+      S().staff.push({ id: 'U' + (S().staff.length + 1), name, role: String(fd.get('role')) });
+      RL.save();
+      RL.render();
+    },
+    sitemap(f) {
+      const base = String(new FormData(f).get('base') || '').trim();
+      if (!/^https:\/\//.test(base)) { flashAdmin = '<p class="notice bad">Use an https:// address.</p>'; return RL.render(); }
+      lastSitemap = sitemapXml(base);
+      RL.render();
+    },
+  };
+
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest && e.target.closest('[data-a]');
+    if (!el) return;
+    const fn = ACT[el.dataset.a];
+    if (fn) { e.preventDefault(); fn(el); }
+  });
+  document.addEventListener('change', (e) => {
+    const el = e.target.closest && e.target.closest('[data-a-change]');
+    if (!el) return;
+    const fn = CHANGE[el.dataset.aChange];
+    if (fn) fn(el);
+  });
+  document.addEventListener('submit', (e) => {
+    const f = e.target.closest && e.target.closest('form[data-aform]');
+    if (!f) return;
+    e.preventDefault();
+    const fn = AFORMS[f.dataset.aform];
+    if (fn) fn(f);
+  });
+
+  document.addEventListener('input', (e) => {
+    const el = e.target;
+    if (!el || !el.dataset || el.dataset.aInput !== 'filter-products') return;
+    const q = (document.getElementById('pf-q') || {}).value || '';
+    const c = (document.getElementById('pf-c') || {}).value || '';
+    document.querySelectorAll('.plist li').forEach((li) => { li.hidden = !(li.dataset.name.includes(q.toLowerCase().trim()) && (!c || li.dataset.cat === c)); });
+  });
+  document.addEventListener('change', (e) => {
+    const el = e.target;
+    if (el && el.id === 'pf-c') el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
+  function render(hash) {
+    if (!role()) return loginView();
+    const parts = (hash || '').split('/');
+    const tab = parts[2] || 'dashboard';
+    const args = parts.slice(3).map(decodeURIComponent);
+    const unread = totalUnread();
+    lastUnread = unread;
+    const pend = pendingPays().length;
+    const label = (k, l) => (k === 'support' && unread ? `${l} <b class="ubadge">${unread}</b>` : k === 'payments' && pend ? `${l} <b class="ubadge">${pend}</b>` : l);
+    const nav = GROUPS.map(([g, items]) => {
+      const mine = items.filter(([k]) => can(k));
+      return mine.length ? `<h3>${g}</h3>${mine.map(([k, l]) => `<a href="#/admin/${k}" ${k === tab ? 'aria-current="page"' : ''}>${label(k, l)}</a>`).join('')}` : '';
+    }).join('');
+    const known = VIEWS[tab];
+    const body = !known ? '<p class="notice bad">That admin page does not exist.</p>'
+      : can(tab) ? known(args)
+      : '<p class="notice bad">Your staff role cannot open this tab.</p>';
+    const note = flashAdmin;
+    flashAdmin = '';
+    menuOpen = false;
+    const quick = [['dashboard', 'Home', '⌂'], ['orders', 'Orders', '▤'], ['products', 'Products', '▦'], ['support', 'Chat', '✉'], ['editor', 'Edit store', '✎']].filter(([k]) => can(k));
+    return `<div class="admin">
+      <header class="admin-top">
+        <button class="amenu-btn" data-a="admin-menu" aria-label="Admin menu">☰</button>
+        <strong>Relaxo admin</strong>
+        <a class="view-store" href="#/">View store</a>
+      </header>
+      <aside class="admin-side">
+        <p class="admin-role">Signed in as ${esc(role())} · <button class="link" data-a="admin-logout">Sign out</button></p>
+        <nav aria-label="Admin">${nav}</nav>
+      </aside>
+      <div class="admin-scrim" data-a="admin-menu"></div>
+      <section class="admin-main">${note}${body}</section>
+      <nav class="admin-bottom" aria-label="Admin shortcuts">${quick.map(([k, l, i]) => `<a href="#/admin/${k}" ${k === tab ? 'aria-current="page"' : ''}><span aria-hidden="true">${i}</span>${l}${k === 'support' && unread ? `<b class="ubadge">${unread}</b>` : ''}</a>`).join('')}</nav>
+    </div>`;
+  }
+
+  function after() {
+    drawDraft();
+    const log = document.getElementById('convo-log');
+    if (log) log.scrollTop = log.scrollHeight;
+  }
+
+  /* Called when another tab (a customer) changes the data. */
+  function onLiveUpdate() {
+    const h = location.hash || '';
+    const before = lastUnread;
+    const now = totalUnread();
+    if (now > before) RL.toast('New chat message');
+    if (h.indexOf('#/admin/support') === 0 || h === '#/admin' || h.indexOf('#/admin/dashboard') === 0) {
+      const t = document.getElementById('reply-text');
+      const typed = t ? t.value : '';
+      const focused = t && document.activeElement === t;
+      RL.render();
+      const t2 = document.getElementById('reply-text');
+      if (t2) { t2.value = typed; if (focused) t2.focus(); }
+    } else {
+      lastUnread = now;
+      document.querySelectorAll('.admin a[href="#/admin/support"]').forEach((a) => {
+        const b = a.querySelector('.ubadge');
+        if (now) { if (b) b.textContent = now; else a.insertAdjacentHTML('beforeend', ` <b class="ubadge">${now}</b>`); } else if (b) b.remove();
+      });
+    }
+  }
+
+  window.RELAXO_ADMIN = { render, after, onLiveUpdate };
+})();
