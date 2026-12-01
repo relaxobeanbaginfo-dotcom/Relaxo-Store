@@ -263,15 +263,12 @@
     }
     const t = computeTotals(o);
     if (el) el.innerHTML = summaryHtml(t);
-    document.querySelectorAll('.pay-box').forEach((b) => {
-      const on = b.dataset.for === o.payment;
-      b.hidden = !on;
-      b.querySelectorAll('input').forEach((i) => { i.disabled = !on; });
-      const a = b.querySelector('.pay-amount'); if (a) a.textContent = money(t.total);
-    });
+    const go = $('#checkout-go');
+    if (go && !go.disabled) go.textContent = MANUAL[o.payment] ? `Continue to pay ${money(t.total)}` : 'Place order';
+    const nx = document.querySelector('.pay-next'); if (nx) nx.hidden = !MANUAL[o.payment];
   }
 
-  function placeOrder(f) {
+  function placeOrder(f, pay) {
     const fd = new FormData(f);
     const o = readCheckoutOpts(f);
     const lines = cartLines();
@@ -290,22 +287,20 @@
     if (o.payment === 'po' && !isBusiness()) errs.push('Purchase orders are for approved business accounts.');
     if (o.payment === 'po' && !po) errs.push('Enter your PO number.');
     let manual = null;
-    if (MANUAL[o.payment]) {
-      const sender = String(fd.get('sender') || '').replace(/[\s-]/g, '');
-      const trx = String(fd.get('trx') || '').trim().toUpperCase();
-      if (!/^(\+?880|0)1[3-9]\d{8,9}$/.test(sender)) errs.push(`Enter the ${MANUAL[o.payment]} number you sent the money from.`);
-      if (!/^[A-Z0-9]{6,14}$/.test(trx)) errs.push('Enter the transaction ID (TrxID) from your payment message. It has 6 to 14 letters and numbers.');
-      else if (state.orders.some((x) => x.manualPay && x.manualPay.trxId === trx && x.manualPay.status !== 'rejected')) errs.push('That transaction ID is already used on another order. Check the ID, or contact us.');
-      manual = { method: MANUAL[o.payment], to: ST().pay[o.payment].number, sender, trxId: trx, status: 'pending', at: new Date().toISOString() };
+    if (MANUAL[o.payment] && pay) {
+      if (state.orders.some((x) => x.manualPay && x.manualPay.trxId === pay.trxId && x.manualPay.status !== 'rejected')) return paySheetError('That transaction ID is already used on another order. Check the ID, or contact us.');
+      manual = { method: MANUAL[o.payment], to: ST().pay[o.payment].number, sender: pay.sender, trxId: pay.trxId, status: 'pending', at: new Date().toISOString() };
     }
     lines.forEach((x) => { if (x.v.stock < x.l.qty) errs.push(`${x.p.name} (${x.v.label}) has only ${x.v.stock} left.`); });
     const t = computeTotals(o);
     t.messages.filter((m) => !m.ok).forEach((m) => errs.push(m.text));
     const box = $('#form-errors');
     if (errs.length) {
+      if (pay) { closePaySheet(); }
       if (box) { box.innerHTML = errs.map((e) => `<p>${esc(e)}</p>`).join(''); box.focus(); }
       return;
     }
+    if (MANUAL[o.payment] && !pay) return openPaySheet(f, o.payment, t.total, phone);
 
     if (BE && BE.hasPublic) return placeOrderServer(f, { o, lines, t, name, phone, email, address, manual, password });
 
@@ -333,7 +328,8 @@
     queueEmail('order_confirmation', email || phone, `Order ${id} received`);
     fireWebhook('order.created', { orderId: id, total: t.total });
     save();
-    flash = manual ? `<p class="notice">Order placed. We are checking your ${esc(manual.method)} payment (TrxID ${esc(manual.trxId)}). You will see "Payment verified" here once our team confirms it.</p>` : '<p class="notice">Order placed. Pay in cash when your order arrives.</p>';
+    if (manual && paySheet) { paySheetResult(order, phone); return; }
+    flash = '<p class="notice">Order placed. Pay in cash when your order arrives.</p>';
     location.hash = '#/order/' + id;
     render();
   }
@@ -372,14 +368,122 @@
           acctNote = r.exists ? ' You already have an account with this number: <a href="#/account">sign in</a> with your old password to see all your orders.' : ' Your account is ready: see this order any time in <a href="#/account">My account</a>.';
         } catch (e) { /* the order itself is placed; the account can be made later */ }
       }
+      if (order.manualPay && paySheet) { paySheet.acctNote = acctNote; paySheetResult(order, phone); return; }
       const paidNow = order.manualPay && order.manualPay.status === 'verified';
       flash = order.manualPay ? `<p class="notice">Order placed. ${paidNow ? `Your ${esc(order.manualPay.method)} payment is confirmed.` : `We are checking your ${esc(order.manualPay.method)} payment (TrxID ${esc(order.manualPay.trxId)}).`}${acctNote}</p>` : `<p class="notice">Order placed. Pay in cash when your order arrives. We will call you to confirm.${acctNote}</p>`;
       location.hash = '#/order/' + order.id;
       render();
     } catch (e) {
+      if (btn) { btn.disabled = false; btn.textContent = manual ? `Continue to pay ${money(t.total)}` : 'Place order'; }
+      if (manual && paySheet) return paySheetError(e.message);
       if (box) { box.innerHTML = `<p>${esc(e.message)}</p>`; box.focus(); }
-      if (btn) { btn.disabled = false; btn.textContent = 'Place order'; }
     }
+  }
+
+  /* ---------- pay with bKash / Nagad / Rocket: a step-by-step sheet ----------
+     1 your number -> 2 Send Money to our number -> 3 type the TrxID -> 4 result.
+     The shop's own design in the method's colour; it does not imitate the provider's app. */
+  let paySheet = null; let payPoll = null;
+  function openPaySheet(f, k, total, phone) {
+    paySheet = { f, k, total, to: ST().pay[k].number, type: ST().pay[k].type || 'Personal', sender: phone || '', trx: '', step: 1, err: '', busy: false };
+    drawPaySheet();
+  }
+  function closePaySheet() {
+    clearInterval(payPoll);
+    const el = document.getElementById('paysheet'); if (el) el.remove();
+    document.body.classList.remove('sheet-open');
+    paySheet = null;
+  }
+  function paySheetError(msg) { if (!paySheet) return toast(msg); paySheet.busy = false; paySheet.err = msg; paySheet.step = 3; drawPaySheet(); }
+  function paySheetResult(order, phone) {
+    if (!paySheet) return;
+    paySheet.order = order; paySheet.busy = false; paySheet.step = 4;
+    paySheet.paid = order.paymentStatus === 'Paid' || (order.manualPay && order.manualPay.status === 'verified');
+    paySheet.waited = BE && BE.track ? 0 : 90;
+    drawPaySheet();
+    clearInterval(payPoll);
+    if (!paySheet.paid && BE && BE.track) {
+      payPoll = setInterval(async () => {
+        if (!paySheet || !paySheet.order) return clearInterval(payPoll);
+        paySheet.waited += 4;
+        try {
+          const d = await BE.track(order.id, phone);
+          if (d && (d.paymentStatus === 'Paid' || (d.manualPay && d.manualPay.status === 'verified'))) {
+            const mine = state.orders.find((x) => x.id === order.id);
+            if (mine) { mine.paymentStatus = d.paymentStatus; mine.manualPay = d.manualPay; }
+            paySheet.paid = true; clearInterval(payPoll);
+          }
+        } catch (e) { /* keep waiting */ }
+        if (paySheet.waited >= 90) clearInterval(payPoll);
+        drawPaySheet();
+      }, 4000);
+    }
+  }
+  function drawPaySheet() {
+    const p = paySheet; if (!p) return;
+    const name = MANUAL[p.k];
+    const steps = ['Your number', 'Send Money', 'TrxID'];
+    const bar = p.step < 4 ? `<ol class="ps-steps">${steps.map((s2, i) => `<li class="${i + 1 < p.step ? 'done' : i + 1 === p.step ? 'on' : ''}"><span>${i + 1 < p.step ? '✓' : i + 1}</span>${s2}</li>`).join('')}</ol>` : '';
+    const copyBtn = (v, label) => `<button type="button" class="ps-copy" data-action="ps-copy" data-text="${esc(v)}">${label}</button>`;
+    let body = '';
+    if (p.step === 1) {
+      body = `<form class="ps-body" data-form="ps-number">
+        <label>Your ${name} account number<input name="sender" type="tel" inputmode="numeric" autocomplete="tel" required value="${esc(p.sender)}" placeholder="01XXXXXXXXX"></label>
+        <p class="ps-hint">The number you will send the money from.</p>
+        ${p.err ? `<p class="ps-err">${esc(p.err)}</p>` : ''}
+        <button class="ps-main">Next</button>
+      </form>`;
+    } else if (p.step === 2) {
+      body = `<div class="ps-body">
+        <p class="ps-lead">Send <strong>${money(p.total)}</strong> to this ${name} number with <strong>Send Money</strong>:</p>
+        <div class="ps-field"><span>${name} number (${esc(p.type)})</span><strong class="ps-big">${esc(p.to)}</strong>${copyBtn(p.to, 'Copy number')}</div>
+        <div class="ps-field"><span>Amount</span><strong class="ps-big">${money(p.total)}</strong>${copyBtn(String(Math.round(p.total)), 'Copy amount')}</div>
+        <ol class="ps-how">
+          <li>Open your ${name} app and tap <strong>Send Money</strong>.</li>
+          <li>Paste the number and the amount above.</li>
+          <li>Confirm with your ${name} PIN in your app.</li>
+          <li>Come back here and tap the button below.</li>
+        </ol>
+        <p class="ps-hint">Never share your PIN or OTP with anyone, including us.</p>
+        <button type="button" class="ps-main" data-action="ps-sent">I have sent the money</button>
+        <button type="button" class="ps-back" data-action="ps-back">Back</button>
+      </div>`;
+    } else if (p.step === 3) {
+      body = `<form class="ps-body" data-form="ps-trx">
+        <label>Transaction ID (TrxID)<input name="trx" required autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(p.trx)}" placeholder="For example 9KJ7H2B3XQ" class="ps-trx"></label>
+        <p class="ps-hint">Find it in the ${name} message you just received: "...TrxID <strong>9KJ7H2B3XQ</strong> at..."</p>
+        ${p.err ? `<p class="ps-err">${esc(p.err)}</p>` : ''}
+        <button class="ps-main" ${p.busy ? 'disabled' : ''}>${p.busy ? 'Checking your payment…' : 'Confirm payment'}</button>
+        <button type="button" class="ps-back" data-action="ps-back" ${p.busy ? 'disabled' : ''}>Back</button>
+      </form>`;
+    } else {
+      const o = p.order;
+      body = p.paid ? `<div class="ps-body ps-done">
+          <div class="ps-tick" aria-hidden="true">✓</div>
+          <h3>Payment received</h3>
+          <p>We got your ${money(o.total)}. Order <strong>${esc(o.id)}</strong> is confirmed.${p.acctNote || ''}</p>
+          <a class="ps-main" href="#/order/${esc(o.id)}" data-action="ps-finish">View my order</a>
+          <a class="ps-back" href="#/invoice/${esc(o.id)}" target="_blank" rel="noopener">Download invoice</a>
+        </div>` : `<div class="ps-body ps-done">
+          ${p.waited < 90 ? '<div class="ps-spin" aria-hidden="true"></div><h3>Checking your payment…</h3><p>This usually takes under a minute. You can keep this page open.</p>'
+            : '<div class="ps-tick wait" aria-hidden="true">✓</div><h3>Order received</h3><p>We have your order and TrxID. Your payment will be confirmed soon, and you will see it on your order page.</p>'}
+          <p class="small">Order <strong>${esc(o.id)}</strong> · TrxID ${esc(o.manualPay ? o.manualPay.trxId : p.trx)}${p.acctNote || ''}</p>
+          <a class="ps-main" href="#/order/${esc(o.id)}" data-action="ps-finish">View my order</a>
+        </div>`;
+    }
+    const html = `<div class="ps-card pay-${p.k}" role="dialog" aria-modal="true" aria-label="Pay with ${name}">
+      <div class="ps-head">
+        <div><span class="ps-shop">${esc(ST().businessName || 'Relaxo Bean Bag')}</span><strong>Pay with ${name}</strong></div>
+        <div class="ps-amt">${money(p.total)}</div>
+        ${p.step < 4 ? '<button type="button" class="ps-x" data-action="ps-close" aria-label="Close">✕</button>' : ''}
+      </div>
+      ${bar}${body}
+      <p class="ps-safe">Secure order with ${esc(ST().businessName || 'Relaxo Bean Bag')} · Money goes straight to our ${name} number</p>
+    </div>`;
+    let el = document.getElementById('paysheet');
+    if (!el) { el = document.createElement('div'); el.id = 'paysheet'; el.className = 'paysheet'; document.body.appendChild(el); document.body.classList.add('sheet-open'); }
+    el.innerHTML = html;
+    const first = el.querySelector('input'); if (first && p.step !== 4) setTimeout(() => first.focus(), 50);
   }
 
   /* ---------- shared layout pieces ---------- */
@@ -809,17 +913,7 @@
         </fieldset>
         <fieldset><legend>Payment</legend>
           <div class="pay-opts">${payOptions().map(([k, l]) => `<label class="radio pay-opt pay-${k}"><input type="radio" name="payment" value="${k}" ${k === firstPay ? 'checked' : ''}><span class="pay-name">${esc(l)}</span><span class="pay-sub">${k === 'cod' ? 'Pay when it arrives' : 'Send Money'}</span></label>`).join('')}</div>
-          ${Object.keys(MANUAL).filter((k) => payOptions().some(([x]) => x === k)).map((k) => `<div class="pay-box pay-${k}" data-for="${k}" ${k === firstPay ? '' : 'hidden'}>
-            <p><strong>How to pay with ${MANUAL[k]}</strong></p>
-            <ol class="small">
-              <li>Open your ${MANUAL[k]} app and choose <strong>Send Money</strong>.</li>
-              <li>Send the order total, <strong class="pay-amount">${money(t.total)}</strong>, to <strong>${esc(ST().pay[k].number)}</strong> (${esc(ST().pay[k].type)}).</li>
-              <li>Copy the transaction ID (TrxID) from the confirmation message and enter it below.</li>
-            </ol>
-            <label>Your ${MANUAL[k]} number (sent from) <input name="sender" type="tel" autocomplete="tel" placeholder="01XXXXXXXXX" data-pay="${k}" ${k === firstPay ? '' : 'disabled'}></label>
-            <label>Transaction ID (TrxID) <input name="trx" autocomplete="off" placeholder="For example 9KJ7H2B3XQ" data-pay="${k}" ${k === firstPay ? '' : 'disabled'}></label>
-            <p class="small muted">Our team checks every payment before the order is confirmed, usually within an hour during business hours.</p>
-          </div>`).join('')}
+          <p class="small muted pay-next" ${MANUAL[firstPay] ? '' : 'hidden'}>You will pay on the next screen: send the money, then type the TrxID. It takes about a minute.</p>
           ${isBusiness() ? '<label class="radio"><input type="radio" name="payment" value="po"> Purchase order (business)</label><label>PO number <input name="po" autocomplete="off"></label>' : ''}
         </fieldset>
         <fieldset><legend>Discounts</legend>
@@ -828,7 +922,7 @@
           ${ST().loyalty.on && acc.loggedIn && !BE ? `<label class="chk"><input type="checkbox" name="loyalty"> Use loyalty points (you have ${acc.points}, worth ${money(Math.floor(acc.points * ST().loyalty.pointValue))})</label>` : ''}
         </fieldset>
         <div id="form-errors" class="errors" role="alert" tabindex="-1"></div>
-        <button class="btn" type="submit">Place order</button>
+        <button class="btn" type="submit" id="checkout-go">${MANUAL[firstPay] ? `Continue to pay ${money(t.total)}` : 'Place order'}</button>
       </form>
       <aside class="summary"><h2>Order summary</h2><div id="summary">${summaryHtml(t)}</div></aside>
     </div>`;
@@ -1215,6 +1309,15 @@
   }
 
   const ACTIONS = {
+    'ps-close'() { closePaySheet(); },
+    'ps-back'() { if (paySheet && !paySheet.busy) { paySheet.err = ''; paySheet.step = Math.max(1, paySheet.step - 1); drawPaySheet(); } },
+    'ps-sent'() { if (paySheet) { paySheet.step = 3; drawPaySheet(); } },
+    'ps-copy'(el) {
+      const t = el.dataset.text;
+      const done = () => { el.textContent = 'Copied'; setTimeout(() => { if (el.isConnected) el.textContent = /^\d+$/.test(t) && t.length < 9 ? 'Copy amount' : 'Copy number'; }, 1500); };
+      try { navigator.clipboard.writeText(t).then(done, () => toast(t)); } catch (e) { toast(t); }
+    },
+    'ps-finish'(el) { const h = el.getAttribute('href'); closePaySheet(); location.hash = h; render(); },
     slide(el) { const r = document.querySelector('.slider'); if (r && r._show) { r._show(r._get() + Number(el.dataset.dir)); clearInterval(slideTimer); } },
     'slide-to'(el) { const r = document.querySelector('.slider'); if (r && r._show) { r._show(Number(el.dataset.i)); clearInterval(slideTimer); } },
     'drawer-tab'(el) {
@@ -1300,6 +1403,18 @@
   };
 
   const FORMS = {
+    'ps-number'(f) {
+      const v = String(new FormData(f).get('sender') || '').replace(/[\s-]/g, '');
+      if (!/^(\+?880|0)1[3-9]\d{8}$/.test(v)) { paySheet.err = `Enter your ${MANUAL[paySheet.k]} number, for example 01XXXXXXXXX.`; return drawPaySheet(); }
+      paySheet.sender = v; paySheet.err = ''; paySheet.step = 2; drawPaySheet();
+    },
+    'ps-trx'(f) {
+      const v = String(new FormData(f).get('trx') || '').replace(/\s/g, '').toUpperCase();
+      paySheet.trx = v;
+      if (!/^[A-Z0-9]{6,14}$/.test(v)) { paySheet.err = 'The TrxID has 6 to 14 letters and numbers. Copy it from the payment message.'; return drawPaySheet(); }
+      paySheet.err = ''; paySheet.busy = true; drawPaySheet();
+      placeOrder(paySheet.f, { sender: paySheet.sender, trxId: v });
+    },
     async 'cust-login'(f) {
       const fd = new FormData(f);
       const box = document.getElementById('login-err');
@@ -1472,6 +1587,9 @@
     if (!el) return;
     const fn = ACTIONS[el.dataset.action];
     if (fn) { e.preventDefault(); fn(el, e); }
+  });
+  document.addEventListener('input', (e) => {
+    if (paySheet && e.target.closest && e.target.closest('#paysheet')) { const er = document.querySelector('#paysheet .ps-err'); if (er) er.remove(); paySheet.err = ''; }
   });
   document.addEventListener('submit', (e) => {
     const f = e.target.closest && e.target.closest('form[data-form]');

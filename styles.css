@@ -1020,3 +1020,50 @@ details.sales[open] summary::after { content: " −"; }
 .acard { background: var(--cream); }
 .admin-main .acard { box-shadow: 0 1px 0 var(--line); }
 .admin .wa-menu summary.wa-btn, .wa-menu summary.btn { background: #1E8E4E; border-color: #1E8E4E; color: #FFFFFF; }
+
+/* ===== pay sheet: step-by-step bKash / Nagad / Rocket payment ===== */
+body.sheet-open { overflow: hidden; }
+.paysheet { position: fixed; inset: 0; z-index: 90; background: rgba(20, 26, 42, .55); display: flex; align-items: flex-end; justify-content: center; animation: psfade .18s ease-out; }
+@keyframes psfade { from { opacity: 0; } to { opacity: 1; } }
+.ps-card { width: 100%; max-height: 100dvh; overflow-y: auto; background: var(--cream); border-radius: 20px 20px 0 0; display: flex; flex-direction: column; animation: psup .24s ease-out; }
+@keyframes psup { from { transform: translateY(24px); opacity: .6; } to { transform: none; opacity: 1; } }
+.ps-head { position: relative; background: var(--pc); color: #FFFFFF; padding: 18px 56px 18px 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px; border-radius: 20px 20px 0 0; }
+.ps-head > div:first-child { display: grid; gap: 2px; }
+.ps-shop { font-size: 0.78rem; opacity: .9; }
+.ps-head strong { font-size: 1.15rem; font-weight: 700; color: #FFFFFF; }
+.ps-amt { font-size: 1.35rem; font-weight: 700; white-space: nowrap; }
+.ps-x { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; border-radius: 50%; border: 0; background: rgba(255,255,255,.22); color: #FFFFFF; font-size: 1rem; cursor: pointer; }
+.ps-steps { list-style: none; margin: 0; padding: 14px 16px 4px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ps-steps li { display: grid; justify-items: center; gap: 4px; font-size: 0.74rem; color: var(--muted); font-weight: 600; text-align: center; position: relative; }
+.ps-steps li span { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--cream-2); border: 1.5px solid var(--line); color: var(--muted); font-weight: 700; }
+.ps-steps li.on { color: var(--pc); } .ps-steps li.on span { background: var(--pc); border-color: var(--pc); color: #FFFFFF; }
+.ps-steps li.done span { background: var(--pc-soft); border-color: var(--pc); color: var(--pc); }
+.ps-body { display: grid; gap: 14px; padding: 18px 20px 8px; }
+.ps-body label { display: grid; gap: 8px; font-weight: 700; color: var(--ink); font-size: 0.95rem; }
+.ps-body input { width: 100%; min-height: 54px; font-size: 1.15rem; font-weight: 600; letter-spacing: .03em; border: 1.5px solid var(--line); border-radius: 12px; padding: 12px 14px; background: #FFFFFF; }
+.ps-body input:focus { outline: 2px solid var(--pc); outline-offset: 0; border-color: var(--pc); }
+.ps-trx { text-transform: uppercase; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.ps-hint { margin: -4px 0 0; font-size: 0.84rem; color: var(--muted); }
+.ps-err { margin: 0; color: var(--bad); font-weight: 600; font-size: 0.9rem; }
+.ps-lead { margin: 0; font-size: 1rem; }
+.ps-field { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 12px; padding: 14px 16px; border-radius: 14px; background: var(--pc-soft); border: 1px solid color-mix(in srgb, var(--pc) 25%, transparent); }
+.ps-field span { grid-column: 1 / -1; font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+.ps-big { font-size: 1.45rem; font-weight: 700; letter-spacing: .02em; color: var(--ink); }
+.ps-copy { border: 1.5px solid var(--pc); background: #FFFFFF; color: var(--pc); font: inherit; font-weight: 700; font-size: 0.84rem; padding: 8px 14px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.ps-how { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 0.92rem; }
+.ps-main { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 54px; border: 0; border-radius: 12px; background: var(--pc); color: #FFFFFF; font: inherit; font-weight: 700; font-size: 1.05rem; cursor: pointer; text-decoration: none; }
+.ps-main:disabled { opacity: .7; cursor: progress; }
+.ps-back { display: block; width: 100%; background: none; border: 0; color: var(--muted); font: inherit; font-weight: 600; padding: 6px; cursor: pointer; text-align: center; text-decoration: none; }
+.ps-done { text-align: center; justify-items: center; padding-top: 26px; }
+.ps-done h3 { margin: 0; font-size: 1.35rem; color: var(--ink); }
+.ps-done p { margin: 0; max-width: 34ch; }
+.ps-tick { width: 72px; height: 72px; border-radius: 50%; background: #E4F1EA; color: #24663F; display: grid; place-items: center; font-size: 2.2rem; font-weight: 700; }
+.ps-tick.wait { background: var(--pc-soft); color: var(--pc); }
+.ps-spin { width: 64px; height: 64px; border-radius: 50%; border: 5px solid var(--pc-soft); border-top-color: var(--pc); animation: psspin .9s linear infinite; }
+@keyframes psspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ps-spin { animation-duration: 3s; } .paysheet, .ps-card { animation: none; } }
+.ps-safe { margin: 10px 20px 20px; font-size: 0.74rem; color: var(--muted); text-align: center; }
+@media (min-width: 761px) {
+  .paysheet { align-items: center; }
+  .ps-card { width: 440px; max-height: 92vh; border-radius: 20px; }
+}
