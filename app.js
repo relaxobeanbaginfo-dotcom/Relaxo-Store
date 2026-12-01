@@ -573,8 +573,7 @@
         <a role="tab" href="#/?tab=new" class="${tab !== 'popular' ? 'on' : ''}">New arrivals</a>
         <a role="tab" href="#/?tab=popular" class="${tab === 'popular' ? 'on' : ''}">Popular products</a>
       </div>
-      ${grid(tabList)}
-      <p class="centre-link"><a class="btn ghost" href="#/shop">See all products</a></p>
+      ${tabList.length ? grid(tabList) + '<p class="centre-link"><a class="btn ghost" href="#/shop">See all products</a></p>' : `<p class="empty centre">New products are coming soon. Message us on <a href="https://wa.me/${esc(state.site.whatsapp || '')}">WhatsApp</a> or use Live chat to order now.</p>`}
     </section>` : ''}
 
     ${show.trust ? `<section class="section trust">
@@ -619,7 +618,7 @@
       <label>Sort <select name="sort">${[['best', 'Recommended'], ['price-asc', 'Price: low to high'], ['price-desc', 'Price: high to low'], ['rating', 'Top rated']].map(([v, t]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <button class="btn small">Apply</button>
     </form>
-    ${items.length ? grid(items) : `<p class="empty">No products match${q ? ` “${esc(q)}”` : ''}. Try another word or <a href="#/shop">browse all products</a>.</p>`}
+    ${items.length ? grid(items) : !state.products.length ? '<p class="empty">New products are coming soon. Use Live chat to ask about anything.</p>' : `<p class="empty">No products match${q ? ` “${esc(q)}”` : ''}. Try another word or <a href="#/shop">browse all products</a>.</p>`}
     ${pages > 1 ? `<nav class="pager" aria-label="Pages">${cur > 1 ? `<a href="${link({ page: cur - 1 })}">Previous</a>` : ''}<span>Page ${cur} of ${pages}</span>${cur < pages ? `<a href="${link({ page: cur + 1 })}">Next</a>` : ''}</nav>` : ''}`;
   }
 
