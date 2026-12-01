@@ -1217,3 +1217,10 @@ body.sheet-open { overflow: hidden; }
 .ps-logo img { height: 22px; width: auto; }
 .pay-opt-logo { height: 32px; }
 .pay-name { display: inline-flex; align-items: center; gap: 10px; } .pay-cod-text { font-weight: 700; font-size: 0.95rem; }
+/* address pickers */
+.addr-grid { display: grid; gap: 12px; }
+.addr-grid select:disabled { opacity: .55; }
+.zone-note { margin: -4px 0 0; color: var(--leaf); }
+.zone-note:empty { display: none; }
+@media (min-width: 640px) { .addr-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.stack label.zone-pick[hidden] { display: none; }

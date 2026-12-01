@@ -281,7 +281,13 @@
     const errs = [];
     if (!name) errs.push('Enter your name.');
     if (!/^(\+?880|0)1[3-9]\d{8}$/.test(phone)) errs.push('Enter a valid Bangladeshi mobile number, for example 01XXXXXXXXX.');
-    if (o.delivery === 'delivery' && !address) errs.push('Enter a delivery address, or choose store pickup.');
+    const division = String(fd.get('division') || ''), district = String(fd.get('district') || ''), upazila = String(fd.get('upazila') || '');
+    if (o.delivery === 'delivery' && window.BD_GEO) {
+      if (!division) errs.push('Choose your division.');
+      else if (!district) errs.push('Choose your district.');
+      else if (!upazila) errs.push('Choose your upazila or thana.');
+    }
+    if (o.delivery === 'delivery' && !address) errs.push('Type your exact delivery address: house, road, village or area.');
     if (o.payment === 'po' && !isBusiness()) errs.push('Purchase orders are for approved business accounts.');
     if (o.payment === 'po' && !po) errs.push('Enter your PO number.');
     let manual = null;
@@ -298,9 +304,12 @@
       if (box) { box.innerHTML = errs.map((e) => `<p>${esc(e)}</p>`).join(''); box.focus(); }
       return;
     }
+    const geo = o.delivery === 'delivery' ? { division, district, upazila } : {};
+    const fullAddress = o.delivery === 'delivery' ? [address, upazila, district, division ? division + ' Division' : ''].filter(Boolean).join(', ') : '';
+    state.lastAddress = o.delivery === 'delivery' ? { division, district, upazila, address } : state.lastAddress;
     if (MANUAL[o.payment] && !pay) return openPaySheet(f, o.payment, t.total, phone);
 
-    if (BE && BE.hasPublic) return placeOrderServer(f, { o, lines, t, name, phone, email, address, manual });
+    if (BE && BE.hasPublic) return placeOrderServer(f, { o, lines, t, name, phone, email, address: fullAddress, geo, manual });
     if ((window.RELAXO_BE && window.RELAXO_BE.offline) || (BE && !BE.hasPublic)) { if (pay) closePaySheet(); if (box) { box.innerHTML = '<p>We cannot reach our server right now. Check your internet and refresh the page, then try again.</p>'; box.focus(); } return; }
 
     lines.forEach((x) => { x.v.stock -= x.l.qty; });
@@ -311,7 +320,7 @@
     const payStatus = o.payment === 'cod' ? 'Due on delivery' : o.payment === 'po' ? 'Invoice, Net 30 (demo)' : MANUAL[o.payment] ? 'Awaiting verification' : 'Paid (test)';
     const order = {
       id, createdAt: today(), channel: 'Web',
-      customer: { name, phone, email, zone: o.zone, address: o.delivery === 'delivery' ? address : '' },
+      customer: Object.assign({ name, phone, email, zone: o.zone, address: o.delivery === 'delivery' ? fullAddress : '' }, geo),
       delivery: o.delivery === 'delivery' ? 'Delivery' : 'Store pickup',
       pickupPoint: o.delivery === 'pickup' ? (fd.get('pickup') || '') : null,
       items: lines.map((x) => ({ productId: x.p.id, variantId: x.v.id, name: x.p.name, label: x.v.label, qty: x.l.qty, unit: x.unit })),
@@ -334,13 +343,13 @@
   }
 
   async function placeOrderServer(f, c) {
-    const { o, lines, t, name, phone, email, address, manual } = c;
+    const { o, lines, t, name, phone, email, address, geo, manual } = c;
     const btn = f.querySelector('button[type=submit]');
     const box = $('#form-errors');
     if (btn) { btn.disabled = true; btn.textContent = 'Placing your order…'; }
     const payload = {
       channel: 'Web',
-      customer: { name, phone, email, zone: o.zone, address: o.delivery === 'delivery' ? address : '' },
+      customer: Object.assign({ name, phone, email, zone: o.zone, address: o.delivery === 'delivery' ? address : '' }, geo || {}),
       delivery: o.delivery === 'delivery' ? 'Delivery' : 'Store pickup',
       pickupPoint: o.delivery === 'pickup' ? (new FormData(f).get('pickup') || '') : null,
       items: lines.map((x) => ({ productId: x.p.id, variantId: x.v.id, name: x.p.name, label: x.v.label, qty: x.l.qty, unit: x.unit })),
@@ -888,12 +897,42 @@
     </div>`;
   }
 
+  /* Division -> district -> upazila pickers (data in bd-geo.js) */
+  const GEO = () => window.BD_GEO || {};
+  function geoDistricts(div, sel) {
+    const d = GEO()[div];
+    return `<option value="">Choose district</option>${d ? Object.keys(d.d).map((k) => `<option value="${esc(k)}" ${sel === k ? 'selected' : ''}>${esc(k)} · ${esc(d.d[k].bn)}</option>`).join('') : ''}`;
+  }
+  function geoUpazilas(div, dist, sel) {
+    const d = GEO()[div] && GEO()[div].d[dist];
+    if (!d) return '<option value="">Choose upazila or thana</option>';
+    const opt = (v, label) => `<option value="${esc(v)}" ${sel === v ? 'selected' : ''}>${esc(label)}</option>`;
+    return '<option value="">Choose upazila or thana</option>'
+      + (d.city ? `<optgroup label="${esc(dist)} city (thana)">${d.city.map((t) => opt(t, t)).join('')}</optgroup>` : '')
+      + `<optgroup label="Upazilas">${d.up.map(([en, bn]) => opt(en, `${en} · ${bn}`)).join('')}</optgroup>`;
+  }
+  // Pick the delivery area from the district when the admin's area names allow it (Inside / Outside Dhaka).
+  const zonesMappable = () => { const zs = ST().zones; return zs.length === 1 || (zs.some((z) => /inside|dhaka city/i.test(z.zone) && !/outside/i.test(z.zone)) && zs.some((z) => /outside/i.test(z.zone))); };
+  function zoneAuto(dist) {
+    const zs = ST().zones;
+    const inside = zs.find((z) => /inside|dhaka city/i.test(z.zone) && !/outside/i.test(z.zone));
+    const outside = zs.find((z) => /outside/i.test(z.zone));
+    if (!inside || !outside) return zs.length === 1 ? zs[0].zone : '';
+    if (!dist) return '';
+    return dist === 'Dhaka' ? inside.zone : outside.zone;
+  }
+  function zoneNote(dist) {
+    const z = zoneAuto(dist) && ST().zones.find((x) => x.zone === zoneAuto(dist));
+    return z ? `Delivery: <strong>${esc(z.zone)}</strong>${z.eta ? ', ' + esc(z.eta) : ''} · ${ST().freeAll || !Number(z.fee) ? 'Free' : money(z.fee)}` : '';
+  }
+
   function checkoutPage() {
     const lines = cartLines();
     if (!lines.length) return cartEmpty();
     track('begin_checkout', { items: lines.length });
     setMeta('Checkout | Relaxo', 'Checkout with cash on delivery or test-mode payments.');
     const acc = state.account;
+    const la = state.lastAddress || {};
     const firstPay = (payOptions()[0] || ['cod'])[0];
     const t = computeTotals({ coupon: state.cartCoupon, zone: (ST().zones[0] || {}).zone, delivery: 'delivery', payment: firstPay });
     return `<h1>Checkout</h1>
@@ -909,9 +948,15 @@
         </fieldset>
         <fieldset><legend>Delivery</legend>
           ${ST().pickup ? '<label class="radio"><input type="radio" name="delivery" value="delivery" checked> Home delivery</label><label class="radio"><input type="radio" name="delivery" value="pickup"> Store pickup (free)</label>' : '<input type="hidden" name="delivery" value="delivery">'}
-          <label>Area <select name="zone">${ST().zones.map((z) => `<option value="${esc(z.zone)}">${esc(z.zone)}: ${ST().freeAll ? 'Free' : money(z.fee)}${z.eta ? ', ' + esc(z.eta) : ''}</option>`).join('')}</select></label>
+          <div class="addr-grid">
+            <label>Division <select name="division" data-geo="division" autocomplete="address-level1"><option value="">Choose division</option>${window.BD_GEO ? Object.keys(window.BD_GEO).map((d) => `<option value="${esc(d)}" ${la.division === d ? 'selected' : ''}>${esc(d)} · ${esc(window.BD_GEO[d].bn)}</option>`).join('') : ''}</select></label>
+            <label>District <select name="district" data-geo="district" autocomplete="address-level2" ${la.division ? '' : 'disabled'}>${geoDistricts(la.division, la.district)}</select></label>
+            <label>Upazila / Thana <select name="upazila" data-geo="upazila" autocomplete="address-level3" ${la.district ? '' : 'disabled'}>${geoUpazilas(la.division, la.district, la.upazila)}</select></label>
+          </div>
+          <label class="zone-pick" ${zonesMappable() ? 'hidden' : ''}>Delivery area <select name="zone">${ST().zones.map((z) => `<option value="${esc(z.zone)}" ${zoneAuto(la.district) === z.zone ? 'selected' : ''}>${esc(z.zone)}: ${ST().freeAll ? 'Free' : money(z.fee)}${z.eta ? ', ' + esc(z.eta) : ''}</option>`).join('')}</select></label>
+          <p class="small zone-note">${zoneNote(la.district)}</p>
           ${ST().freeAll ? '<p class="small free-note">Free delivery all over Bangladesh.</p>' : ST().freeOver > 0 ? `<p class="small muted">Free delivery on orders of ${money(ST().freeOver)} or more.</p>` : ''}
-          <label>Delivery address <textarea name="address" rows="3" autocomplete="street-address" placeholder="House, road, area, thana, district"></textarea></label>
+          <label>Exact delivery address <textarea name="address" rows="2" autocomplete="street-address" placeholder="House, road, village or area, nearby landmark">${esc(la.address || '')}</textarea></label>
           ${ST().pickup ? `<label>Pickup point <select name="pickup">${state.pickupPoints.map((p) => `<option value="${p.id}">${esc(p.name)}, ${esc(p.address)}</option>`).join('')}</select></label>` : ''}
         </fieldset>
         <fieldset><legend>Payment</legend>
@@ -1666,6 +1711,19 @@
   });
   document.addEventListener('change', (e) => {
     const t = e.target;
+    if (t && t.dataset && t.dataset.geo) {
+      const f = t.form;
+      const div = f.division.value, dist = f.district.value;
+      if (t.dataset.geo === 'division') { f.district.innerHTML = geoDistricts(div, ''); f.district.disabled = !div; f.upazila.innerHTML = geoUpazilas('', '', ''); f.upazila.disabled = true; }
+      if (t.dataset.geo === 'division' || t.dataset.geo === 'district') {
+        if (t.dataset.geo === 'district') { f.upazila.innerHTML = geoUpazilas(div, dist, ''); f.upazila.disabled = !dist; }
+        const z = zoneAuto(f.district.value);
+        const pick = f.querySelector('.zone-pick');
+        if (z) f.zone.value = z;
+        if (pick) pick.hidden = zonesMappable();
+        const note = f.querySelector('.zone-note'); if (note) note.innerHTML = zoneNote(f.district.value);
+      }
+    }
     if (t && t.name === 'variant') {
       const m = (location.hash || '').match(/^#\/product\/([^/?]+)/);
       const p = m && productBySlug(decodeURIComponent(m[1]));
