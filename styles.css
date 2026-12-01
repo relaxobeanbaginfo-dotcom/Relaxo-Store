@@ -1209,3 +1209,10 @@ body.sheet-open { overflow: hidden; }
 .foot-pay > span, .pdp-pay > span { flex: none; white-space: nowrap; font-size: 0.78rem; }
 .pay-badge, .pay-logo { flex: none; white-space: nowrap; height: 28px; font-size: 0.76rem; padding: 0 10px; }
 .pay-logo { padding: 3px 7px; } .pay-logo img { height: 20px; }
+/* official payment logos */
+.pay-opt-logo { height: 26px; width: auto; display: block; }
+.pay-logo { background: #FFFFFF; height: 30px; padding: 3px 8px; }
+.pay-logo img { height: 22px; }
+.ps-logo { display: inline-grid; place-items: center; background: #FFFFFF; border-radius: 8px; padding: 3px 8px; vertical-align: middle; margin-left: 4px; }
+.ps-logo img { height: 22px; width: auto; }
+.pay-opt-logo { height: 32px; }

@@ -468,7 +468,7 @@
     }
     const html = `<div class="ps-card pay-${p.k}" role="dialog" aria-modal="true" aria-label="Pay with ${name}">
       <div class="ps-head">
-        <div><span class="ps-shop">${esc(ST().businessName || 'Relaxo Bean Bag')}</span><strong>Pay with ${name}</strong></div>
+        <div><span class="ps-shop">${esc(ST().businessName || 'Relaxo Bean Bag')}</span><strong>Pay with ${payLogo(p.k) ? `<span class="ps-logo"><img src="${esc(payLogo(p.k))}" alt="${name}"></span>` : name}</strong></div>
         <div class="ps-amt">${money(p.total)}</div>
         ${p.step < 4 ? '<button type="button" class="ps-x" data-action="ps-close" aria-label="Close">✕</button>' : ''}
       </div>
@@ -572,8 +572,10 @@
     </div>`;
   }
 
+  const BUILTIN_LOGOS = { bkash: 'logos/bkash.png', nagad: 'logos/nagad.png' };
+  const payLogo = (k) => (state.site.payLogos || {})[k] || BUILTIN_LOGOS[k] || '';
   function payBadges() {
-    const logos = state.site.payLogos || {};
+    const logos = { bkash: payLogo('bkash'), nagad: payLogo('nagad'), rocket: payLogo('rocket') };
     const list = [['bkash', 'bKash'], ['nagad', 'Nagad'], ['rocket', 'Rocket'], ['cod', 'Cash on delivery']].filter(([k]) => ST().pay[k] && ST().pay[k].on && (k === 'cod' || ST().pay[k].number));
     return list.map(([k, l]) => (logos[k] ? `<span class="pay-logo"><img src="${esc(logos[k])}" alt="${l}" loading="lazy"></span>` : `<b class="pay-badge pay-${k}">${l}</b>`)).join('');
   }
@@ -913,7 +915,7 @@
           ${ST().pickup ? `<label>Pickup point <select name="pickup">${state.pickupPoints.map((p) => `<option value="${p.id}">${esc(p.name)}, ${esc(p.address)}</option>`).join('')}</select></label>` : ''}
         </fieldset>
         <fieldset><legend>Payment</legend>
-          <div class="pay-opts">${payOptions().map(([k, l]) => `<label class="radio pay-opt pay-${k}"><input type="radio" name="payment" value="${k}" ${k === firstPay ? 'checked' : ''}><span class="pay-name">${esc(l)}</span><span class="pay-sub">${k === 'cod' ? 'Pay when it arrives' : 'Send Money'}</span></label>`).join('')}</div>
+          <div class="pay-opts">${payOptions().map(([k, l]) => `<label class="radio pay-opt pay-${k}"><input type="radio" name="payment" value="${k}" ${k === firstPay ? 'checked' : ''}><span class="pay-name">${payLogo(k) ? `<img class="pay-opt-logo" src="${esc(payLogo(k))}" alt="${esc(l)}">` : esc(l)}</span><span class="pay-sub">${k === 'cod' ? 'Pay when it arrives' : 'Send Money'}</span></label>`).join('')}</div>
           <p class="small muted pay-next" ${MANUAL[firstPay] ? '' : 'hidden'}>You will pay on the next screen: send the money, then type the TrxID. It takes about a minute.</p>
           ${isBusiness() ? '<label class="radio"><input type="radio" name="payment" value="po"> Purchase order (business)</label><label>PO number <input name="po" autocomplete="off"></label>' : ''}
         </fieldset>
