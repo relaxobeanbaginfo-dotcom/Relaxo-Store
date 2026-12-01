@@ -37,7 +37,7 @@ create policy customers_staff_read on public.customers for select using (public.
 grant select on public.customers to authenticated;
 
 create or replace function public._new_session(p10 text) returns text
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 declare tok text := encode(gen_random_bytes(24), 'hex');
 begin
   insert into customer_sessions (token_hash, phone10) values (encode(digest(tok, 'sha256'), 'hex'), p10);
@@ -47,7 +47,7 @@ end $$;
 
 -- Right after an order: make the account (or sign in if it already exists).
 create or replace function public.customer_after_order(p_order text, p_phone text, p_password text)
-returns jsonb language plpgsql security definer set search_path = public as $$
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare p10 text := phone10(p_phone); o record; c record;
 begin
   if length(coalesce(p_password, '')) < 6 then raise exception 'Choose a password of at least 6 characters.'; end if;
@@ -68,7 +68,7 @@ begin
 end $$;
 
 create or replace function public.customer_login(p_phone text, p_password text)
-returns jsonb language plpgsql security definer set search_path = public as $$
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare p10 text := phone10(p_phone); c record;
 begin
   select * into c from customers where phone10 = p10;
@@ -83,12 +83,12 @@ begin
 end $$;
 
 create or replace function public._customer_of(p_token text) returns text
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, extensions as $$
   select phone10 from customer_sessions where token_hash = encode(digest(coalesce(p_token, ''), 'sha256'), 'hex')
 $$;
 
 create or replace function public.customer_orders(p_token text)
-returns jsonb language plpgsql security definer set search_path = public as $$
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare p10 text := _customer_of(p_token); c record;
 begin
   if p10 is null then raise exception 'Please sign in again.'; end if;
@@ -99,12 +99,12 @@ begin
 end $$;
 
 create or replace function public.customer_logout(p_token text) returns void
-language sql security definer set search_path = public as $$
+language sql security definer set search_path = public, extensions as $$
   delete from customer_sessions where token_hash = encode(digest(coalesce(p_token, ''), 'sha256'), 'hex')
 $$;
 
 create or replace function public.customer_set_password(p_token text, p_old text, p_new text) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 declare p10 text := _customer_of(p_token); c record;
 begin
   if p10 is null then raise exception 'Please sign in again.'; end if;
@@ -116,7 +116,7 @@ end $$;
 
 -- Staff: set a new password for a customer who forgot theirs.
 create or replace function public.staff_reset_customer(p_phone text, p_new text) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 begin
   if not is_staff() then raise exception 'Staff only.'; end if;
   if length(coalesce(p_new, '')) < 6 then raise exception 'Use at least 6 characters.'; end if;
@@ -167,7 +167,7 @@ begin
 end $$;
 
 create or replace function public._send_email(cfg jsonb, to_email text, subject text, html text, oid text)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = public, extensions as $$
 declare rid bigint;
 begin
   if coalesce(cfg ->> 'brevo_key', '') = '' or coalesce(cfg ->> 'from_email', '') = '' or coalesce(to_email, '') !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then return; end if;
@@ -181,7 +181,7 @@ begin
 end $$;
 
 create or replace function public._send_whatsapp(cfg jsonb, msg text, oid text)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = public, extensions as $$
 declare rid bigint; ph text := regexp_replace(coalesce(cfg ->> 'wa_phone', ''), '[^0-9]', '', 'g');
 begin
   if ph = '' or coalesce(cfg ->> 'wa_key', '') = '' then return; end if;
@@ -199,7 +199,7 @@ create or replace function public._order_lines(d jsonb) returns text language sq
 $$;
 
 create or replace function public.alert_new_order() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 declare cfg jsonb; d jsonb; site text; lines text; msg text; html text; em text;
 begin
   select data into cfg from alert_settings where id = 1;
@@ -244,7 +244,7 @@ create trigger orders_b_alert after insert on public.orders for each row execute
 
 -- Staff: send a test message to check the settings.
 create or replace function public.alert_test() returns text
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 declare cfg jsonb; em text; n int := 0;
 begin
   if public.staff_role() not in ('Owner', 'Manager') then raise exception 'Owner or Manager only.'; end if;
@@ -260,7 +260,7 @@ end $$;
 
 -- What happened to each message (the reply from Brevo or CallMeBot).
 create or replace function public.alert_recent() returns jsonb
-language sql stable security definer set search_path = public, net as $$
+language sql stable security definer set search_path = public, extensions, net as $$
   select coalesce(jsonb_agg(x order by x.at desc), '[]'::jsonb) from (
     select l.at, l.channel, l.target, l.order_id, l.note, r.status_code, left(coalesce(r.error_msg, r.content::text, ''), 160) as reply
     from alert_log l left join net._http_response r on r.id = l.request_id
@@ -288,7 +288,7 @@ grant select on public.payments_in to authenticated;
 
 -- Match a received payment to an order with the same TrxID; amount must cover the total.
 create or replace function public._match_payment(p_trx text) returns text
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 declare pin record; o record; want numeric; method text;
 begin
   select * into pin from payments_in where upper(trx_id) = upper(p_trx) order by id limit 1;
@@ -316,7 +316,7 @@ end $$;
 
 -- Called by the SMS forwarder app on the phone that has the shop's bKash / Nagad / Rocket SIM.
 create or replace function public.sms_in(p_secret text, p_text text, p_from text default '') returns jsonb
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 declare cfg jsonb; t text := coalesce(p_text, ''); prov text; trx text; amt numeric; snd text; oid text;
 begin
   select data into cfg from alert_settings where id = 1;
@@ -338,7 +338,7 @@ end $$;
 
 -- When an order comes in after its payment SMS (the usual case), match it straight away.
 create or replace function public.orders_match_payment() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 begin
   if new.trx_id is not null then perform _match_payment(new.trx_id); end if;
   return new;
