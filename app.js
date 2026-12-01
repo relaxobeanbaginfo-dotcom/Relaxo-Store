@@ -1468,8 +1468,16 @@
       // admin: refresh orders, chats and forms
       setInterval(() => {
         if ((location.hash || '').indexOf('#/admin') !== 0 || !BE.role) return;
-        BE.pullAdmin(state).then((changed) => { if (changed && window.RELAXO_ADMIN && window.RELAXO_ADMIN.onLiveUpdate) window.RELAXO_ADMIN.onLiveUpdate(); }).catch(() => {});
+        Promise.all([BE.pullAdmin(state), BE.pullShop ? BE.pullShop(state) : false]).then(([changed, shop]) => {
+          if (shop && window.RELAXO_ADMIN && window.RELAXO_ADMIN.onShopUpdate) window.RELAXO_ADMIN.onShopUpdate();
+          if (changed && window.RELAXO_ADMIN && window.RELAXO_ADMIN.onLiveUpdate) window.RELAXO_ADMIN.onLiveUpdate();
+        }).catch(() => {});
       }, 8000);
+      // coming back to a tab that sat in the background: catch up straight away
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden || (location.hash || '').indexOf('#/admin') !== 0 || !BE.role || !BE.pullShop) return;
+        BE.pullShop(state).then((shop) => { if (shop && window.RELAXO_ADMIN && window.RELAXO_ADMIN.onShopUpdate) window.RELAXO_ADMIN.onShopUpdate(); }).catch(() => {});
+      });
     }
     render();
   }

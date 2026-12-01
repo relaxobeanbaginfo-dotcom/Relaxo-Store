@@ -39,6 +39,50 @@
   }
   function privateDoc(state) { const d = {}; PRIVATE_KEYS.forEach((k) => { d[k] = state[k]; }); return d; }
 
+  /* ---------- three-way merge ----------
+     base = what this page last loaded or saved, mine = this page now, theirs = the database now.
+     Only what this page changed is written; everything else keeps the newest database value,
+     so two people (or two tabs) editing at once never wipe each other's work. */
+  const canon = (v) => (Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v === undefined ? null : v));
+  const same = (a, b) => canon(a) === canon(b);
+  const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  const keyOf = (x) => (isObj(x) ? (x.id != null ? 'id:' + x.id : x.slug != null ? 'slug:' + x.slug : x.code != null ? 'code:' + x.code : null) : null);
+  const keyed = (arr) => Array.isArray(arr) && arr.length > 0 && arr.every((x) => keyOf(x) !== null);
+  function merge3(base, mine, theirs) {
+    if (same(mine, base)) return theirs === undefined ? mine : theirs;
+    if (theirs === undefined || same(theirs, base) || same(mine, theirs)) return mine;
+    if (Array.isArray(mine) && Array.isArray(theirs) && (keyed(mine) || keyed(theirs) || keyed(base))) {
+      const B = new Map((Array.isArray(base) ? base : []).map((x) => [keyOf(x), x]));
+      const T = new Map(theirs.map((x) => [keyOf(x), x]));
+      const M = new Set(mine.map(keyOf));
+      const out = [];
+      mine.forEach((x) => {
+        const k = keyOf(x);
+        if (k === null) { out.push(x); return; }
+        if (!T.has(k) && B.has(k)) { if (!same(x, B.get(k))) out.push(x); return; } // deleted elsewhere unless changed here
+        out.push(merge3(B.get(k), x, T.get(k)));
+      });
+      theirs.forEach((x) => { const k = keyOf(x); if (k !== null && !M.has(k) && !B.has(k)) out.push(x); }); // added elsewhere
+      return out;
+    }
+    if (isObj(mine) && isObj(theirs)) {
+      const b = isObj(base) ? base : {};
+      const out = {};
+      new Set([...Object.keys(theirs), ...Object.keys(mine)]).forEach((k) => {
+        if (!(k in mine) && (k in b)) return; // removed here
+        const v = merge3(b[k], mine[k], theirs[k]);
+        if (v !== undefined) out[k] = v;
+      });
+      return out;
+    }
+    return mine;
+  }
+  function applyPublic(state, d) {
+    PUBLIC_KEYS.forEach((k) => { if (d[k] !== undefined) state[k] = d[k]; });
+    const pending = (state.reviews || []).filter((r) => r.status !== 'approved' && r.subId);
+    state.reviews = (d.reviews || []).concat(pending);
+  }
+
   /* ---------- reading ---------- */
   BE.loadPublic = async function (state) {
     const { data, error } = await sb.from('store_docs').select('data').eq('key', 'public').maybeSingle();
@@ -134,33 +178,54 @@
 
   /* ---------- writing (staff) ---------- */
   BE.pushPublic = async function (state, force) {
-    // Keep stock that customers bought since this page loaded.
     const { data: cur } = await sb.from('store_docs').select('data').eq('key', 'public').maybeSingle();
+    let doc = publicDoc(state);
     if (cur && cur.data && cur.data.products && !force) {
+      // keep stock that customers bought since this page loaded
       const srv = stockMap(cur.data.products);
       (state.products || []).forEach((p) => (p.variants || []).forEach((v) => {
         const base = BE.stockBase[v.id]; const now = srv[v.id];
         if (base != null && now != null && now < base) v.stock = Math.max(0, v.stock - (base - now));
       }));
+      doc = merge3(BE.lastPublic ? JSON.parse(BE.lastPublic) : {}, publicDoc(state), cur.data);
+      applyPublic(state, doc);
     }
-    const doc = publicDoc(state);
     const { error } = await sb.from('store_docs').upsert({ key: 'public', data: doc, updated_at: new Date().toISOString() });
     if (error) throw error;
     BE.lastPublic = json(doc); BE.stockBase = stockMap(state.products); BE.hasPublic = true;
   };
   BE.pushPrivate = async function (state, force) {
     const { data: cur } = await sb.from('store_docs').select('data').eq('key', 'private').maybeSingle();
-    if (cur && cur.data && cur.data.giftCards && !force) {
-      const srv = giftMap(cur.data.giftCards);
-      (state.giftCards || []).forEach((g) => {
-        const base = BE.giftBase[g.code]; const now = srv[g.code];
-        if (base != null && now != null && now < base) g.balance = Math.max(0, g.balance - (base - now));
-      });
+    let doc = privateDoc(state);
+    if (cur && cur.data && !force) {
+      if (cur.data.giftCards) {
+        const srv = giftMap(cur.data.giftCards);
+        (state.giftCards || []).forEach((g) => {
+          const base = BE.giftBase[g.code]; const now = srv[g.code];
+          if (base != null && now != null && now < base) g.balance = Math.max(0, g.balance - (base - now));
+        });
+      }
+      doc = merge3(BE.lastPrivate ? JSON.parse(BE.lastPrivate) : {}, privateDoc(state), cur.data);
+      PRIVATE_KEYS.forEach((k) => { if (doc[k] !== undefined) state[k] = doc[k]; });
     }
-    const doc = privateDoc(state);
     const { error } = await sb.from('store_docs').upsert({ key: 'private', data: doc, updated_at: new Date().toISOString() });
     if (error) throw error;
     BE.lastPrivate = json(doc); BE.giftBase = giftMap(state.giftCards);
+  };
+
+  /* Bring in changes other people saved, when this page has nothing unsaved. */
+  BE.pullShop = async function (state) {
+    if (!BE.role || busy || timer) return false;
+    if (json(publicDoc(state)) !== BE.lastPublic) return false;
+    const { data } = await sb.from('store_docs').select('data').eq('key', 'public').maybeSingle();
+    if (!data || !data.data || !data.data.products) return false;
+    if (busy || timer || json(publicDoc(state)) !== BE.lastPublic) return false;
+    const before = canon(publicDoc(state));
+    if (canon(Object.assign({}, data.data, { reviews: data.data.reviews || [] })) === before) return false;
+    applyPublic(state, data.data);
+    BE.lastPublic = json(publicDoc(state)); BE.stockBase = stockMap(state.products);
+    if (canon(publicDoc(state)) === before) return false;
+    return true;
   };
 
   let timer = null; let busy = false; let again = false; let stateRef = null;
@@ -168,7 +233,7 @@
     if (!BE.role) return;
     stateRef = state;
     clearTimeout(timer);
-    timer = setTimeout(flush, 700);
+    timer = setTimeout(() => { timer = null; flush(); }, 700);
   };
   async function flush() {
     if (busy) { again = true; return; }
@@ -209,7 +274,7 @@
     busy = false;
     if (again) { again = false; flush(); }
   }
-  BE.flushNow = () => { clearTimeout(timer); return flush(); };
+  BE.flushNow = () => { clearTimeout(timer); timer = null; return flush(); };
 
   /* ---------- staff accounts ---------- */
   BE.signIn = async (email, password) => {

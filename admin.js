@@ -1620,5 +1620,12 @@ Sample refill, refills, 390, 25</textarea></label>
     }
   }
 
-  window.RELAXO_ADMIN = { render, after, onLiveUpdate };
+  /* someone else saved shop changes: redraw list pages, never a form being filled in */
+  function onShopUpdate() {
+    const h = location.hash || '';
+    const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    const formPage = /#\/admin\/(products\/|bulk|editor|settings)/.test(h) && !/#\/admin\/products\/?$/.test(h);
+    if (!typing && !formPage) RL.render();
+  }
+  window.RELAXO_ADMIN = { render, after, onLiveUpdate, onShopUpdate };
 })();
