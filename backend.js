@@ -328,8 +328,25 @@
     if (!c) return null;
     const { data, error } = await sb.rpc('customer_orders', { p_token: c.token });
     if (error) { if (/sign in/i.test(errText(error))) keepCustomer(null); throw new Error(errText(error)); }
-    keepCustomer(Object.assign(c, { name: data.name, phone: data.phone }));
+    keepCustomer(Object.assign(c, { name: data.name, phone: data.phone, email: data.email, address: data.address || {} }));
     return data;
+  };
+  BE.customerLoginPw = async (phone, password) => {
+    const { data, error } = await sb.rpc('customer_login', { p_phone: phone, p_password: password });
+    if (error) throw new Error(errText(error));
+    keepCustomer({ token: data.token, name: data.name, phone: data.phone });
+    return data;
+  };
+  BE.customerSaveProfile = async (name, email, address) => {
+    const c = BE.customer();
+    const { error } = await sb.rpc('customer_profile_save', { p_token: c ? c.token : '', p_name: name, p_email: email, p_address: address });
+    if (error) throw new Error(errText(error));
+    keepCustomer(Object.assign(c, { name, email, address }));
+  };
+  BE.customerRemovePassword = async (oldPw) => {
+    const c = BE.customer();
+    const { error } = await sb.rpc('customer_remove_password', { p_token: c ? c.token : '', p_old: oldPw });
+    if (error) throw new Error(errText(error));
   };
   BE.customerLogout = async () => { const c = BE.customer(); keepCustomer(null); if (c) await sb.rpc('customer_logout', { p_token: c.token }); };
   BE.customerSetPassword = async (oldPw, newPw) => {

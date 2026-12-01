@@ -932,7 +932,8 @@
     track('begin_checkout', { items: lines.length });
     setMeta('Checkout | Relaxo', 'Checkout with cash on delivery or test-mode payments.');
     const acc = state.account;
-    const la = state.lastAddress || {};
+    const cust = BE && BE.customer();
+    const la = state.lastAddress || (cust && cust.address && cust.address.district ? cust.address : {});
     const firstPay = (payOptions()[0] || ['cod'])[0];
     const t = computeTotals({ coupon: state.cartCoupon, zone: (ST().zones[0] || {}).zone, delivery: 'delivery', payment: firstPay });
     return `<h1>Checkout</h1>
@@ -944,7 +945,7 @@
           <label>Full name <input name="name" required autocomplete="name" value="${esc((BE && BE.customer() && BE.customer().name) || acc.name)}"></label>
           <label>Mobile number <input name="phone" type="tel" required autocomplete="tel" placeholder="01XXXXXXXXX" value="${esc((BE && BE.customer() && BE.customer().phone) || '')}"></label>
           ${BE && !BE.customer() ? `<p class="acct-line"><span class="acct-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 18.5h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span><strong>Your mobile number is your account.</strong> No password needed. See your orders any time in My account.</span></p>` : ''}
-          <label>Email (optional) <input name="email" type="email" autocomplete="email" value="${esc(acc.email)}"></label>
+          <label>Email (optional) <input name="email" type="email" autocomplete="email" value="${esc((cust && cust.email) || acc.email)}"></label>
         </fieldset>
         <fieldset><legend>Delivery</legend>
           ${ST().pickup ? '<label class="radio"><input type="radio" name="delivery" value="delivery" checked> Home delivery</label><label class="radio"><input type="radio" name="delivery" value="pickup"> Store pickup (free)</label>' : '<input type="hidden" name="delivery" value="delivery">'}
@@ -1118,6 +1119,7 @@
   }
 
   let acct = { data: null, loading: false, error: '' };
+  let loginBy = 'order';
   function loadAccount() {
     if (acct.loading) return;
     acct.loading = true;
@@ -1135,12 +1137,14 @@
         <div class="auth-card">
           <img src="logo-wide.jpg" alt="${esc(ST().businessName || 'Relaxo Bean Bag')}" class="auth-logo" width="480" height="377">
           <h1>My account</h1>
-          <p class="muted">Your mobile number is your account. To sign in on this device, type it with any one of your order numbers.</p>
-          <form class="stack" data-form="cust-login">
+          <p class="muted">Your mobile number is your account. Sign in with one of your order numbers, or with your password if you added one.</p>
+          <div class="seg" role="tablist"><button type="button" role="tab" class="${loginBy === 'order' ? 'on' : ''}" data-action="login-by" data-by="order">Order number</button><button type="button" role="tab" class="${loginBy === 'pw' ? 'on' : ''}" data-action="login-by" data-by="pw">Password</button></div>
+          <form class="stack" data-form="cust-login" data-by="${loginBy}">
             <label>Mobile number <input name="phone" type="tel" inputmode="numeric" required autocomplete="tel" placeholder="01XXXXXXXXX"></label>
-            <label>Order number <input name="order" required autocomplete="off" autocapitalize="characters" placeholder="For example RB1004"></label>
+            ${loginBy === 'pw' ? `<label>Password <span class="pw-wrap"><input name="password" type="password" required autocomplete="current-password"><button type="button" class="pw-eye" data-action="pw-toggle" aria-label="Show password">Show</button></span></label>`
+              : '<label>Order number <input name="order" required autocomplete="off" autocapitalize="characters" placeholder="For example RB1004"></label>'}
             <div id="login-err" class="errors" role="alert"></div>
-            <button class="btn">Show my orders</button>
+            <button class="btn">${loginBy === 'pw' ? 'Sign in' : 'Show my orders'}</button>
           </form>
           <p class="small auth-forgot">Lost your order number? It is in your order message. Or ${wa ? `<a href="https://wa.me/${esc(wa)}?text=${encodeURIComponent('Hi, I need my Relaxo order number.')}" target="_blank" rel="noopener">message us on WhatsApp</a>` : '<a href="#/contact">contact us</a>'}.</p>
         </div>
@@ -1159,16 +1163,58 @@
     if (!acct.data && !acct.error) { loadAccount(); return '<div class="acct-wrap"><h1>My account</h1><p class="loading">Loading your orders…</p></div>'; }
     if (acct.error) { const msg = acct.error; acct.error = ''; return `<div class="acct-wrap"><h1>My account</h1><p class="notice bad">${esc(msg)}</p><p><a href="#/account">Try again</a></p></div>`; }
     const d = acct.data;
-    return `<div class="acct-wrap">
-      <div class="acct-head"><div><h1>Hi, ${esc(d.name || 'there')}</h1><p class="muted">${esc(d.phone)}</p></div><button class="btn ghost small" data-action="cust-logout">Sign out</button></div>
-      <h2>Your orders</h2>
-      ${d.orders.length ? `<div class="my-orders">${d.orders.map((o) => `<article class="my-order">
+    const tab = hashParams().get('tab') === 'profile' ? 'profile' : 'orders';
+    const ad = d.address || {};
+    const since = d.since ? new Date(d.since).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : '';
+    const pwField = (name, ac, ph) => `<span class="pw-wrap"><input name="${name}" type="password" ${name === 'old' ? '' : 'minlength="6"'} required autocomplete="${ac}" placeholder="${ph}"><button type="button" class="pw-eye" data-action="pw-toggle" aria-label="Show password">Show</button></span>`;
+    const ordersHtml = d.orders.length ? `<div class="my-orders">${d.orders.map((o) => `<article class="my-order">
         <div class="mo-top"><strong>${esc(o.id)}</strong><span class="chip-st ${statusClass(o.status)}">${esc(o.status)}</span></div>
         <p class="small muted">${esc(o.createdAt)} · ${esc(o.payment)} · ${esc(o.paymentStatus)}</p>
         <p>${(o.items || []).map((it) => `${esc(it.name)} × ${it.qty}`).join('<br>')}</p>
         <div class="mo-foot"><strong>${money(o.total)}</strong>${o.courier && o.courier.tracking ? `<span class="small">Courier tracking: ${esc(o.courier.tracking)}</span>` : ''}</div>
         ${timelineHtml(o)}
-      </article>`).join('')}</div>` : '<p class="empty">No orders yet. <a href="#/shop">Start shopping</a>.</p>'}
+      </article>`).join('')}</div>` : '<p class="empty">No orders yet. <a href="#/shop">Start shopping</a>.</p>';
+    const profileHtml = `<form class="stack prof-card" data-form="cust-profile">
+        <h2>Your details</h2>
+        <label>Full name <input name="name" required autocomplete="name" value="${esc(d.name || '')}"></label>
+        <label>Mobile number <input value="${esc(d.phone)}" disabled><small class="muted">This is your account ID and cannot be changed.</small></label>
+        <label>Email (optional) <input name="email" type="email" autocomplete="email" value="${esc(d.email || '')}" placeholder="For order emails"></label>
+        <h3>Delivery address</h3>
+        <div class="addr-grid">
+          <label>Division <select name="division" data-geo="division"><option value="">Choose division</option>${Object.keys(GEO()).map((k) => `<option value="${esc(k)}" ${ad.division === k ? 'selected' : ''}>${esc(k)} · ${esc(GEO()[k].bn)}</option>`).join('')}</select></label>
+          <label>District <select name="district" data-geo="district" ${ad.division ? '' : 'disabled'}>${geoDistricts(ad.division, ad.district)}</select></label>
+          <label>Upazila / Thana <select name="upazila" data-geo="upazila" ${ad.district ? '' : 'disabled'}>${geoUpazilas(ad.division, ad.district, ad.upazila)}</select></label>
+        </div>
+        <label>Exact address <textarea name="address" rows="2" placeholder="House, road, village or area, nearby landmark">${esc(ad.address || '')}</textarea></label>
+        <p class="small muted">Saved here, it fills in at checkout so you do not have to type it again.</p>
+        <button class="btn">Save my details</button>
+      </form>
+      <div class="prof-card">
+        <h2>Password <span class="chip-st ${d.hasPassword ? 'ok' : 'wait'}">${d.hasPassword ? 'On' : 'Off'}</span></h2>
+        ${d.hasPassword ? `<p class="small muted">You can sign in with your number and password, or with an order number.</p>
+          <form class="stack" data-form="cust-password">
+            <label>Current password ${pwField('old', 'current-password', '')}</label>
+            <label>New password ${pwField('new', 'new-password', 'At least 6 characters')}</label>
+            <button class="btn small">Change password</button>
+          </form>
+          <details class="pw-remove"><summary>Remove my password</summary>
+            <form class="stack" data-form="cust-pw-remove"><label>Current password ${pwField('old', 'current-password', '')}</label><button class="btn ghost small danger">Remove password</button></form>
+          </details>`
+        : `<p class="small muted">Optional. Add one if you want to sign in with your number and a password instead of an order number.</p>
+          <form class="stack" data-form="cust-password">
+            <label>New password ${pwField('new', 'new-password', 'At least 6 characters')}</label>
+            <label>Type it again ${pwField('again', 'new-password', '')}</label>
+            <button class="btn small">Add password</button>
+          </form>`}
+      </div>`;
+    return `<div class="acct-wrap">
+      <div class="acct-hero">
+        <span class="acct-avatar" aria-hidden="true">${esc((d.name || d.phone || '?').trim()[0].toUpperCase())}</span>
+        <div><h1>${esc(d.name || 'My account')}</h1><p class="muted">${esc(d.phone)}${since ? ' · Member since ' + esc(since) : ''}</p></div>
+        <button class="btn ghost small" data-action="cust-logout">Sign out</button>
+      </div>
+      <div class="seg acct-tabs" role="tablist"><a role="tab" class="${tab === 'orders' ? 'on' : ''}" href="#/account">My orders (${d.orders.length})</a><a role="tab" class="${tab === 'profile' ? 'on' : ''}" href="#/account?tab=profile">Profile</a></div>
+      ${tab === 'profile' ? profileHtml : ordersHtml}
     </div>`;
   }
 
@@ -1323,7 +1369,7 @@
     [/^#\/returns$/, returnsPage],
     [/^#\/wishlist$/, wishlistPage],
     [/^#\/compare$/, comparePage],
-    [/^#\/account$/, accountPage],
+    [/^#\/account(?:\?.*)?$/, accountPage],
     [/^#\/gift-cards$/, giftCardsPage],
     [/^#\/business$/, businessPage],
     [/^#\/campaign\/([^/?]+)$/, campaignPage],
@@ -1418,6 +1464,7 @@
   }
 
   const ACTIONS = {
+    'login-by'(el) { loginBy = el.dataset.by; render(); },
     'pw-toggle'(el) { const i = el.parentElement.querySelector('input'); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; el.textContent = show ? 'Hide' : 'Show'; el.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); },
     'policy-jump'(el) { const t = document.getElementById(el.dataset.to); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
     'ps-close'() { closePaySheet(); },
@@ -1530,13 +1577,29 @@
       const fd = new FormData(f);
       const box = document.getElementById('login-err');
       const btn = f.querySelector('button'); if (btn) { btn.disabled = true; btn.textContent = 'Signing in…'; }
-      try { await BE.customerLogin(String(fd.get('phone') || ''), String(fd.get('order') || '')); acct = { data: null, loading: false, error: '' }; render(); }
-      catch (e) { if (box) box.innerHTML = `<p>${esc(e.message)}</p>`; if (btn) { btn.disabled = false; btn.textContent = 'Show my orders'; } }
+      try {
+        if (f.dataset.by === 'pw') await BE.customerLoginPw(String(fd.get('phone') || ''), String(fd.get('password') || ''));
+        else await BE.customerLogin(String(fd.get('phone') || ''), String(fd.get('order') || ''));
+        acct = { data: null, loading: false, error: '' }; render();
+      } catch (e) { if (box) box.innerHTML = `<p>${esc(e.message)}</p>`; if (btn) { btn.disabled = false; btn.textContent = f.dataset.by === 'pw' ? 'Sign in' : 'Show my orders'; } }
     },
     async 'cust-password'(f) {
       const fd = new FormData(f);
-      try { await BE.customerSetPassword(String(fd.get('old') || ''), String(fd.get('new') || '')); toast('Password changed.'); f.reset(); }
+      const nw = String(fd.get('new') || '');
+      if (fd.has('again') && nw !== String(fd.get('again') || '')) return toast('The two passwords are not the same.');
+      try { await BE.customerSetPassword(String(fd.get('old') || ''), nw); toast(fd.has('old') ? 'Password changed.' : 'Password added. You can now sign in with it.'); acct = { data: null, loading: false, error: '' }; render(); }
       catch (e) { toast(e.message); }
+    },
+    async 'cust-pw-remove'(f) {
+      try { await BE.customerRemovePassword(String(new FormData(f).get('old') || '')); toast('Password removed. Sign in with an order number.'); acct = { data: null, loading: false, error: '' }; render(); }
+      catch (e) { toast(e.message); }
+    },
+    async 'cust-profile'(f) {
+      const fd = new FormData(f);
+      const address = { division: String(fd.get('division') || ''), district: String(fd.get('district') || ''), upazila: String(fd.get('upazila') || ''), address: String(fd.get('address') || '').trim() };
+      const btn = f.querySelector('button.btn'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+      try { await BE.customerSaveProfile(String(fd.get('name') || '').trim(), String(fd.get('email') || '').trim(), address); state.lastAddress = address.district ? address : state.lastAddress; save(); toast('Your details are saved.'); acct = { data: null, loading: false, error: '' }; render(); }
+      catch (e) { toast(e.message); if (btn) { btn.disabled = false; btn.textContent = 'Save my details'; } }
     },
     'header-search'(f) {
       const q = String(new FormData(f).get('q') || '').trim();
@@ -1719,7 +1782,7 @@
         if (t.dataset.geo === 'district') { f.upazila.innerHTML = geoUpazilas(div, dist, ''); f.upazila.disabled = !dist; }
         const z = zoneAuto(f.district.value);
         const pick = f.querySelector('.zone-pick');
-        if (z) f.zone.value = z;
+        if (z && f.zone) f.zone.value = z;
         if (pick) pick.hidden = zonesMappable();
         const note = f.querySelector('.zone-note'); if (note) note.innerHTML = zoneNote(f.district.value);
       }
