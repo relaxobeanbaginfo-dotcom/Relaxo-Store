@@ -278,9 +278,7 @@
     const email = String(fd.get('email') || '').trim();
     const address = String(fd.get('address') || '').trim();
     const po = String(fd.get('po') || '').trim();
-    const password = String(fd.get('password') || '');
     const errs = [];
-    if (BE && !BE.customer() && password.length < 6) errs.push('Choose a password of at least 6 characters for your account.');
     if (!name) errs.push('Enter your name.');
     if (!/^(\+?880|0)1[3-9]\d{8}$/.test(phone)) errs.push('Enter a valid Bangladeshi mobile number, for example 01XXXXXXXXX.');
     if (o.delivery === 'delivery' && !address) errs.push('Enter a delivery address, or choose store pickup.');
@@ -302,7 +300,7 @@
     }
     if (MANUAL[o.payment] && !pay) return openPaySheet(f, o.payment, t.total, phone);
 
-    if (BE && BE.hasPublic) return placeOrderServer(f, { o, lines, t, name, phone, email, address, manual, password });
+    if (BE && BE.hasPublic) return placeOrderServer(f, { o, lines, t, name, phone, email, address, manual });
     if ((window.RELAXO_BE && window.RELAXO_BE.offline) || (BE && !BE.hasPublic)) { if (pay) closePaySheet(); if (box) { box.innerHTML = '<p>We cannot reach our server right now. Check your internet and refresh the page, then try again.</p>'; box.focus(); } return; }
 
     lines.forEach((x) => { x.v.stock -= x.l.qty; });
@@ -336,7 +334,7 @@
   }
 
   async function placeOrderServer(f, c) {
-    const { o, lines, t, name, phone, email, address, manual, password } = c;
+    const { o, lines, t, name, phone, email, address, manual } = c;
     const btn = f.querySelector('button[type=submit]');
     const box = $('#form-errors');
     if (btn) { btn.disabled = true; btn.textContent = 'Placing your order…'; }
@@ -363,12 +361,8 @@
       track('purchase', { orderId: order.id, value: order.total });
       try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
       let acctNote = '';
-      if (password) {
-        try {
-          const r = await BE.customerAfterOrder(order.id, phone, password);
-          acctNote = r.exists ? ' You already have an account with this number: <a href="#/account">sign in</a> with your old password to see all your orders.' : ' Your account is ready: see this order any time in <a href="#/account">My account</a>.';
-        } catch (e) { /* the order itself is placed; the account can be made later */ }
-      }
+      try { await BE.customerAfterOrder(order.id, phone); acctNote = ' See it any time in <a href="#/account">My account</a>.'; acct = { data: null, loading: false, error: '' }; }
+      catch (e) { /* the order itself is placed; the account can be made later */ }
       if (order.manualPay && paySheet) { paySheet.acctNote = acctNote; paySheetResult(order, phone); return; }
       const paidNow = order.manualPay && order.manualPay.status === 'verified';
       flash = order.manualPay ? `<p class="notice">Order placed. ${paidNow ? `Your ${esc(order.manualPay.method)} payment is confirmed.` : `We are checking your ${esc(order.manualPay.method)} payment (TrxID ${esc(order.manualPay.trxId)}).`}${acctNote}</p>` : `<p class="notice">Order placed. Pay in cash when your order arrives. We will call you to confirm.${acctNote}</p>`;
@@ -572,7 +566,7 @@
           <a href="#/wishlist">Saved items</a>
           <a href="#/account">My account</a>
           ${deferredInstall ? '<button class="link" type="button" data-action="install">Install app</button>' : ''}
-          <a class="staff-link" href="#/admin">Staff Login</a>
+          <a class="staff-link" href="#/admin">Admin</a>
         </nav>
       </aside>
     </div>`;
@@ -580,7 +574,7 @@
 
   function payBadges() {
     const logos = state.site.payLogos || {};
-    const list = [['cod', 'Cash on delivery'], ['bkash', 'bKash'], ['nagad', 'Nagad'], ['rocket', 'Rocket']].filter(([k]) => ST().pay[k] && ST().pay[k].on && (k === 'cod' || ST().pay[k].number));
+    const list = [['bkash', 'bKash'], ['nagad', 'Nagad'], ['rocket', 'Rocket'], ['cod', 'Cash on delivery']].filter(([k]) => ST().pay[k] && ST().pay[k].on && (k === 'cod' || ST().pay[k].number));
     return list.map(([k, l]) => (logos[k] ? `<span class="pay-logo"><img src="${esc(logos[k])}" alt="${l}" loading="lazy"></span>` : `<b class="pay-badge pay-${k}">${l}</b>`)).join('');
   }
   function footer() {
@@ -617,7 +611,7 @@
       </nav>
     </div>
     ${payBadges() ? `<div class="foot-pay"><span>We accept</span>${payBadges()}</div>` : ''}
-    <div class="copy"><span>© ${new Date().getFullYear()} ${esc(ST().businessName || 'Relaxo Bean Bag')}</span><a class="staff-btn" href="#/admin">Staff Login</a></div>`;
+    <div class="copy"><span>© ${new Date().getFullYear()} ${esc(ST().businessName || 'Relaxo Bean Bag')}</span><a class="staff-btn" href="#/admin">Admin</a></div>`;
   }
 
   const photo = (src, alt) => `<img class="photo" src="${esc(src)}" alt="${esc(alt)}" loading="lazy">`;
@@ -908,11 +902,7 @@
           ${BE && BE.customer() ? `<p class="signed-in">Signed in as <strong>${esc(BE.customer().name || BE.customer().phone)}</strong>. This order will show in <a href="#/account">My account</a>.</p>` : ''}
           <label>Full name <input name="name" required autocomplete="name" value="${esc((BE && BE.customer() && BE.customer().name) || acc.name)}"></label>
           <label>Mobile number <input name="phone" type="tel" required autocomplete="tel" placeholder="01XXXXXXXXX" value="${esc((BE && BE.customer() && BE.customer().phone) || '')}"></label>
-          ${BE && !BE.customer() ? `<div class="acct-box">
-            <div class="acct-box-head"><span class="acct-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><div><strong>Your Relaxo account</strong><span>Made for you with this mobile number. Track orders and check out faster next time.</span></div></div>
-            <label>Choose a password <span class="pw-wrap"><input name="password" type="password" minlength="6" autocomplete="new-password" required placeholder="At least 6 characters"><button type="button" class="pw-eye" data-action="pw-toggle" aria-label="Show password">Show</button></span></label>
-            <p class="small muted">Already have an account? <a href="#/account">Sign in</a></p>
-          </div>` : ''}
+          ${BE && !BE.customer() ? `<p class="acct-line"><span class="acct-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 18.5h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span><strong>Your mobile number is your account.</strong> No password needed. See your orders any time in My account.</span></p>` : ''}
           <label>Email (optional) <input name="email" type="email" autocomplete="email" value="${esc(acc.email)}"></label>
         </fieldset>
         <fieldset><legend>Delivery</legend>
@@ -935,7 +925,9 @@
         <div id="form-errors" class="errors" role="alert" tabindex="-1"></div>
         <button class="btn" type="submit" id="checkout-go">${MANUAL[firstPay] ? `Continue to pay ${money(t.total)}` : 'Place order'}</button>
       </form>
-      <aside class="summary"><h2>Order summary</h2><div id="summary">${summaryHtml(t)}</div></aside>
+      <aside class="summary"><h2>Order summary</h2>
+        <ul class="sum-items">${lines.map((x) => `<li><span class="sum-pic">${productPic(x.p)}<b>${x.l.qty}</b></span><span class="sum-name">${esc(x.p.name)}${x.v.label !== 'Standard' ? `<small>${esc(x.v.label)}</small>` : ''}</span><span class="sum-price">${money(x.total)}</span></li>`).join('')}</ul>
+        <div id="summary">${summaryHtml(t)}</div></aside>
     </div>`;
   }
 
@@ -1095,19 +1087,19 @@
       return `<div class="acct-wrap">
         <div class="auth-card">
           <img src="logo-wide.jpg" alt="${esc(ST().businessName || 'Relaxo Bean Bag')}" class="auth-logo" width="480" height="377">
-          <h1>Sign in</h1>
-          <p class="muted">Use the mobile number and password from your order.</p>
+          <h1>My account</h1>
+          <p class="muted">Your mobile number is your account. To sign in on this device, type it with any one of your order numbers.</p>
           <form class="stack" data-form="cust-login">
             <label>Mobile number <input name="phone" type="tel" inputmode="numeric" required autocomplete="tel" placeholder="01XXXXXXXXX"></label>
-            <label>Password <span class="pw-wrap"><input name="password" type="password" autocomplete="current-password" required placeholder="Your password"><button type="button" class="pw-eye" data-action="pw-toggle" aria-label="Show password">Show</button></span></label>
+            <label>Order number <input name="order" required autocomplete="off" autocapitalize="characters" placeholder="For example RB1004"></label>
             <div id="login-err" class="errors" role="alert"></div>
-            <button class="btn">Sign in</button>
+            <button class="btn">Show my orders</button>
           </form>
-          <p class="small auth-forgot">Forgot your password? ${wa ? `<a href="https://wa.me/${esc(wa)}?text=${encodeURIComponent('Hi, I forgot my Relaxo account password.')}" target="_blank" rel="noopener">Message us on WhatsApp</a>` : '<a href="#/contact">Contact us</a>'}</p>
+          <p class="small auth-forgot">Lost your order number? It is in your order message. Or ${wa ? `<a href="https://wa.me/${esc(wa)}?text=${encodeURIComponent('Hi, I need my Relaxo order number.')}" target="_blank" rel="noopener">message us on WhatsApp</a>` : '<a href="#/contact">contact us</a>'}.</p>
         </div>
         <div class="auth-new">
           <strong>New here?</strong>
-          <p>Your account is made automatically when you place your first order. No separate sign-up needed.</p>
+          <p>Your account is made automatically with your mobile number when you place your first order. No sign-up or password.</p>
           <ul class="auth-perks"><li>See every order and where it is</li><li>Faster checkout next time</li><li>Easy returns and help</li></ul>
           <a class="btn ghost small" href="#/shop">Start shopping</a>
         </div>
@@ -1130,13 +1122,6 @@
         <div class="mo-foot"><strong>${money(o.total)}</strong>${o.courier && o.courier.tracking ? `<span class="small">Courier tracking: ${esc(o.courier.tracking)}</span>` : ''}</div>
         ${timelineHtml(o)}
       </article>`).join('')}</div>` : '<p class="empty">No orders yet. <a href="#/shop">Start shopping</a>.</p>'}
-      <details class="acct-pw"><summary>Change password</summary>
-        <form class="stack" data-form="cust-password">
-          <label>Current password <span class="pw-wrap"><input name="old" type="password" autocomplete="current-password" required><button type="button" class="pw-eye" data-action="pw-toggle" aria-label="Show password">Show</button></span></label>
-          <label>New password <span class="pw-wrap"><input name="new" type="password" minlength="6" autocomplete="new-password" required placeholder="At least 6 characters"><button type="button" class="pw-eye" data-action="pw-toggle" aria-label="Show password">Show</button></span></label>
-          <button class="btn small">Save new password</button>
-        </form>
-      </details>
     </div>`;
   }
 
@@ -1498,8 +1483,8 @@
       const fd = new FormData(f);
       const box = document.getElementById('login-err');
       const btn = f.querySelector('button'); if (btn) { btn.disabled = true; btn.textContent = 'Signing in…'; }
-      try { await BE.customerLogin(String(fd.get('phone') || ''), String(fd.get('password') || '')); acct = { data: null, loading: false, error: '' }; render(); }
-      catch (e) { if (box) box.innerHTML = `<p>${esc(e.message)}</p>`; if (btn) { btn.disabled = false; btn.textContent = 'Sign in'; } }
+      try { await BE.customerLogin(String(fd.get('phone') || ''), String(fd.get('order') || '')); acct = { data: null, loading: false, error: '' }; render(); }
+      catch (e) { if (box) box.innerHTML = `<p>${esc(e.message)}</p>`; if (btn) { btn.disabled = false; btn.textContent = 'Show my orders'; } }
     },
     async 'cust-password'(f) {
       const fd = new FormData(f);

@@ -27,7 +27,7 @@
     orders: 'Confirm, pack and ship', payments: 'Check bKash, Nagad, Rocket', returns: 'Return and exchange requests', pos: 'Sell in the shop',
     products: 'Add or edit a product', bulk: 'Many products at once', categories: 'Add, rename, reorder', coupons: 'Discount codes', giftcards: 'Gift card codes',
     customers: 'Accounts and passwords', support: 'Reply to customers', inbox: 'Contact, business, gift requests', reviews: 'Approve reviews',
-    editor: 'Posters, sections, contact details', settings: 'Delivery, payments, returns', alerts: 'WhatsApp, email, auto payment check',
+    editor: 'Posters, sections, contact details', settings: 'Delivery, payments, returns', alerts: 'Telegram, WhatsApp, email, auto payments',
   };
   const GICON = {
     'Orders and payments': '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 12H6L5 8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8V6a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
@@ -145,11 +145,11 @@
   let loginMode = 'in';
   function loginView() {
     if (BEa()) {
-      const t = { in: 'Sign in', up: 'Create your password', reset: 'Reset your password' }[loginMode];
+      const t = { in: 'Admin sign in', up: 'Create your admin password', reset: 'Reset your password' }[loginMode];
       const note = flashAdmin; flashAdmin = '';
       return `<section class="admin-login"><img src="logo.jpg" alt="Relaxo" width="56" height="56"><h1>${t}</h1>
         ${note || ''}
-        <p class="muted">${loginMode === 'up' ? 'First time here? Use the email the owner added to the staff list, and choose a password of at least 8 characters.' : loginMode === 'reset' ? 'We will email you a link to choose a new password.' : 'Staff only. Use the email on the staff list.'}</p>
+        <p class="muted">${loginMode === 'up' ? 'First time here? Use the email the owner added to the staff list, and choose a password of at least 8 characters.' : loginMode === 'reset' ? 'We will email you a link to choose a new password.' : 'For the shop team only. Use the email the owner added to the staff list.'}</p>
         <form class="stack" data-aform="admin-login" data-mode="${loginMode}">
           <label>Email <input name="email" type="email" autocomplete="username" required></label>
           ${loginMode !== 'reset' ? `<label>Password <input name="password" type="password" minlength="8" autocomplete="${loginMode === 'up' ? 'new-password' : 'current-password'}" required></label>` : ''}
@@ -949,13 +949,12 @@ Sample refill, refills, 390, 25</textarea></label>
     if (custCache.error) { const m = custCache.error; custCache = null; return `<h1>Customers</h1><p class="notice bad">${esc(m)}</p>`; }
     const p10 = (x) => String(x || '').replace(/[^0-9]/g, '').slice(-10);
     return `<h1>Customers</h1>
-      <p class="help">Every customer gets an account with their mobile number and a password when they order. If someone forgets their password, set a new one here and tell them on WhatsApp.</p>
+      <p class="help">Every customer gets an account with their mobile number when they order. No password: on a new phone they sign in with their mobile number and one of their order numbers.</p>
       <p class="small muted">${custCache.length} customer${custCache.length === 1 ? '' : 's'} <button class="link small" data-a="cust-refresh">Refresh</button></p>
       <ul class="olist">${custCache.map((c) => { const n = S().orders.filter((o) => p10(o.customer.phone) === p10(c.phone)).length; return `<li class="acard">
         <div class="ohead"><strong>${esc(c.name || 'No name')}</strong><span class="small muted">${n} order${n === 1 ? '' : 's'}</span></div>
         <p class="small"><a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>${waNum(c.phone) ? ` · <a href="https://wa.me/${waNum(c.phone)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}${c.email ? ' · ' + esc(c.email) : ''}</p>
         <p class="small muted">Joined ${esc(new Date(c.created_at).toLocaleDateString())}${c.last_login ? ' · last sign-in ' + esc(new Date(c.last_login).toLocaleDateString()) : ''}</p>
-        <details><summary class="small">Set a new password</summary><form class="row wrap" data-aform="cust-reset" data-phone="${esc(c.phone)}"><input name="pw" type="text" minlength="6" required placeholder="New password, 6+ characters" autocomplete="off"><button class="btn small">Save</button></form></details>
       </li>`; }).join('') || '<li class="muted">No customer accounts yet. They are made when customers order.</li>'}</ul>`;
   }
 
@@ -983,9 +982,21 @@ Sample refill, refills, 390, 25</textarea></label>
     const copy = (t) => `<button type="button" class="link small" data-a="copy" data-text="${esc(t)}">Copy</button>`;
     const saved = (k) => (c[k] ? 'Saved. Leave empty to keep it.' : '');
     return `<h1>Alerts and auto payments</h1>
-      <p class="help">Get told about every new order on WhatsApp and email, send customers an order email, and confirm bKash, Nagad and Rocket payments by themselves.</p>
+      <p class="help">Get told about every new order on Telegram, WhatsApp and email, send customers an order email, and confirm bKash, Nagad and Rocket payments by themselves.</p>
       ${device}
       <form class="stack" data-aform="alerts-save">
+        <section class="acard"><h2>Telegram alert to the shop (recommended)</h2>
+          <label class="check"><input type="checkbox" name="tg_on" ${c.tg_on ? 'checked' : ''}> Send a Telegram message for every new order</label>
+          <label>Bot token <input name="tg_token" type="password" autocomplete="off" placeholder="${saved('tg_token') || 'Looks like 123456789:AA...'}"></label>
+          <label>Chat ID <input name="tg_chat" value="${esc(c.tg_chat || '')}" placeholder="For example 123456789 (several: separate with commas)"></label>
+          <details class="more"><summary>How to set up (free, 3 minutes)</summary><ol class="small">
+            <li>Install Telegram on the shop phone and open <strong>@BotFather</strong>. Send <strong>/newbot</strong>, give it a name (for example Relaxo Orders) and a username ending in "bot".</li>
+            <li>BotFather replies with a <strong>token</strong>. Paste it in the box above.</li>
+            <li>Open your new bot and tap <strong>Start</strong> (send it any message).</li>
+            <li>Open <strong>@userinfobot</strong> and tap Start. It replies with your <strong>Id</strong>: paste that number as the Chat ID. Each staff member who wants alerts does steps 3 and 4 and adds their Id, separated by commas.</li>
+            <li>Save, then tap <strong>Send a test</strong>.</li></ol>
+            <p class="small muted">Free, no limits, arrives instantly with sound like WhatsApp.</p></details>
+        </section>
         <section class="acard"><h2>WhatsApp alert to the shop</h2>
           <label class="check"><input type="checkbox" name="wa_on" ${c.wa_on ? 'checked' : ''}> Send a WhatsApp message for every new order</label>
           <label>Shop WhatsApp number <input name="wa_phone" type="tel" value="${esc(c.wa_phone || '')}" placeholder="01XXXXXXXXX"></label>
@@ -994,7 +1005,7 @@ Sample refill, refills, 390, 25</textarea></label>
             <li>Open <a href="https://www.callmebot.com/blog/free-api-whatsapp-messages/" target="_blank" rel="noopener">callmebot.com WhatsApp page</a> on the shop phone and save the bot number it shows in your contacts.</li>
             <li>From the shop WhatsApp, send it: <strong>I allow callmebot to send me messages</strong></li>
             <li>The bot replies with your key. Type it in the box above and save.</li></ol>
-            <p class="small muted">Free, for messages to your own number only.</p></details>
+            <p class="small muted">Free, for messages to your own number only. If the bot replies that its slots are full, it has no room for new users right now: use Telegram above instead, or try again in a day or two.</p></details>
         </section>
         <section class="acard"><h2>Emails</h2>
           <label class="check"><input type="checkbox" name="email_on" ${c.email_on ? 'checked' : ''}> Email the shop for every new order</label>
@@ -1412,6 +1423,9 @@ Sample refill, refills, 390, 25</textarea></label>
       const fd = new FormData(f);
       const patch = { wa_on: fd.has('wa_on'), wa_phone: String(fd.get('wa_phone') || '').trim(), email_on: fd.has('email_on'), customer_email_on: fd.has('customer_email_on'),
         admin_emails: String(fd.get('admin_emails') || '').trim(), from_email: String(fd.get('from_email') || '').trim(), from_name: String(fd.get('from_name') || '').trim(), site_url: String(fd.get('site_url') || '').trim().replace(/\/$/, '') };
+      patch.tg_on = fd.has('tg_on'); patch.tg_chat = String(fd.get('tg_chat') || '').replace(/\s+/g, '');
+      const tk = String(fd.get('tg_token') || '').trim(); if (tk) patch.tg_token = tk;
+      if (patch.tg_on && (!patch.tg_chat || !(tk || alertCache.cfg.tg_token))) return RL.toast('Add the Telegram bot token and your chat ID first.');
       const wk = String(fd.get('wa_key') || '').trim(); if (wk) patch.wa_key = wk;
       const bk = String(fd.get('brevo_key') || '').trim(); if (bk) patch.brevo_key = bk;
       if (patch.wa_on && (!patch.wa_phone || !(wk || alertCache.cfg.wa_key))) return RL.toast('Add the WhatsApp number and the CallMeBot key first.');

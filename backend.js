@@ -311,14 +311,14 @@
   const CKEY = 'relaxo-customer';
   BE.customer = () => { try { return JSON.parse(localStorage.getItem(CKEY) || 'null'); } catch (e) { return null; } };
   const keepCustomer = (c) => { try { if (c) localStorage.setItem(CKEY, JSON.stringify(c)); else localStorage.removeItem(CKEY); } catch (e) { /* ignore */ } };
-  BE.customerAfterOrder = async (orderId, phone, password) => {
-    const { data, error } = await sb.rpc('customer_after_order', { p_order: orderId, p_phone: phone, p_password: password });
+  BE.customerAfterOrder = async (orderId, phone) => {
+    const { data, error } = await sb.rpc('customer_after_order', { p_order: orderId, p_phone: phone, p_password: null });
     if (error) throw new Error(errText(error));
     if (data && data.token) keepCustomer({ token: data.token, name: data.name, phone: data.phone });
     return data || {};
   };
-  BE.customerLogin = async (phone, password) => {
-    const { data, error } = await sb.rpc('customer_login', { p_phone: phone, p_password: password });
+  BE.customerLogin = async (phone, orderId) => {
+    const { data, error } = await sb.rpc('customer_login_order', { p_phone: phone, p_order: orderId });
     if (error) throw new Error(errText(error));
     keepCustomer({ token: data.token, name: data.name, phone: data.phone });
     return data;
