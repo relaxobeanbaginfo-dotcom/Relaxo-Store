@@ -19,7 +19,7 @@
   const GROUPS = [
     ['Store editing', [['editor', 'Easy editor'], ['settings', 'Store settings'], ['categories', 'Categories'], ['products', 'Products']]],
     ['Sales', [['dashboard', 'Dashboard'], ['orders', 'Orders'], ['payments', 'Payment verification'], ['returns', 'Returns'], ['coupons', 'Coupons'], ['giftcards', 'Gift cards'], ['pos', 'POS']]],
-    ['Customers', [['support', 'Live chat'], ['reviews', 'Reviews and B2B']]],
+    ['Customers', [['support', 'Live chat'], ['inbox', 'Messages and requests'], ['reviews', 'Reviews and B2B']]],
     ['Advanced', [['import', 'Import and export'], ['po', 'Purchase orders'], ['analytics', 'Analytics'], ['email', 'Email and webhooks'], ['reports', 'Reports'], ['backup', 'Backup'], ['ai', 'AI tools (demo)'], ['staff', 'Staff and integrations'], ['seo', 'SEO and sitemap']]],
   ];
   const TABS = GROUPS.flatMap((g) => g[1]);
@@ -28,7 +28,7 @@
     Owner: ALL,
     Manager: ALL.filter((t) => t !== 'staff' && t !== 'backup'),
     Inventory: ['dashboard', 'orders', 'products', 'categories', 'import', 'po', 'pos'],
-    Support: ['dashboard', 'orders', 'payments', 'returns', 'reviews', 'support'],
+    Support: ['dashboard', 'orders', 'payments', 'returns', 'reviews', 'support', 'inbox'],
   };
   const COLOR_PRESETS = [['Navy', '#1D2B4F'], ['Sand', '#D9C8A9'], ['Forest', '#3E6B5C'], ['Charcoal', '#3A3D45'], ['Mustard', '#E0A030'], ['Black', '#1A1A1A'], ['Brown', '#7A4E3A'], ['Grey', '#9AA0A6'], ['Red', '#B5462F'], ['Blue', '#2F5DA8'], ['Cream', '#EFE6D2'], ['Orange', '#E57A2E'], ['Purple', '#6B4C9A'], ['Green', '#4F8A3C']]
     .map(([n, h]) => [n, (RD.COLOR_HEX && RD.COLOR_HEX[n]) || h]);
@@ -86,7 +86,8 @@
     ['POS hardware', 'In-person sales', 'Vendor device and SDK'],
   ];
 
-  const can = (tab) => (PERMS[role()] || []).includes(tab);
+  const can = (tab) => tab === 'password' ? !!role() : (PERMS[role()] || []).includes(tab);
+  const BEa = () => (RL.BE && RL.BE.active ? RL.BE : null);
   const role = () => sessionStorage.getItem(ROLE_KEY) || '';
   const S = () => RL.state;
   const kpi = (label, val) => `<div class="kpi"><span>${esc(label)}</span><strong>${val}</strong></div>`;
@@ -110,7 +111,22 @@
   }
 
   /* ---------- login ---------- */
+  let loginMode = 'in';
   function loginView() {
+    if (BEa()) {
+      const t = { in: 'Sign in', up: 'Create your password', reset: 'Reset your password' }[loginMode];
+      const note = flashAdmin; flashAdmin = '';
+      return `<section class="admin-login"><img src="logo.jpg" alt="Relaxo" width="56" height="56"><h1>${t}</h1>
+        ${note || ''}
+        <p class="muted">${loginMode === 'up' ? 'First time here? Use the email the owner added to the staff list, and choose a password of at least 8 characters.' : loginMode === 'reset' ? 'We will email you a link to choose a new password.' : 'Staff only. Use the email on the staff list.'}</p>
+        <form class="stack" data-aform="admin-login" data-mode="${loginMode}">
+          <label>Email <input name="email" type="email" autocomplete="username" required></label>
+          ${loginMode !== 'reset' ? `<label>Password <input name="password" type="password" minlength="8" autocomplete="${loginMode === 'up' ? 'new-password' : 'current-password'}" required></label>` : ''}
+          <button class="btn small">${loginMode === 'in' ? 'Sign in' : loginMode === 'up' ? 'Create account' : 'Send reset link'}</button>
+        </form>
+        <p class="small">${loginMode !== 'in' ? '<button class="link" data-a="login-mode" data-m="in">Back to sign in</button>' : '<button class="link" data-a="login-mode" data-m="up">First time? Create your password</button> · <button class="link" data-a="login-mode" data-m="reset">Forgot password?</button>'}</p>
+        <p><a href="#/">Back to the store</a></p></section>`;
+    }
     return `<section class="admin-login"><h1>Staff admin (demo)</h1>
       <p class="muted">Pick a demo role. Each role sees only its own tabs. No password is checked in this demo.</p>
       <form class="stack" data-aform="admin-login">
@@ -334,10 +350,12 @@ Sample refill, refills, 390, 25</textarea></label>
       <h2>Staff</h2>
       <form class="inline-form" data-aform="add-staff">
         <label>Name <input name="name" required></label>
+        ${BEa() ? '<label>Email <input name="email" type="email" required></label>' : ''}
         <label>Role <select name="role">${Object.keys(PERMS).map((r) => `<option>${r}</option>`).join('')}</select></label>
         <button class="btn small">Add staff</button>
       </form>
-      <ul>${S().staff.map((s) => `<li>${esc(s.name)} · ${esc(s.role)}</li>`).join('')}</ul>
+      <ul class="olist">${S().staff.map((s) => `<li class="acard"><strong>${esc(s.name)}</strong> · ${esc(s.role)}${s.email ? ` · <span class="small">${esc(s.email)}</span>` : ''}${BEa() && role() === 'Owner' && s.email && s.email !== BEa().email ? ` <button class="btn ghost small danger" data-a="staff-remove" data-email="${esc(s.email)}">Remove</button>` : ''}</li>`).join('')}</ul>
+      ${BEa() ? '<p class="help">Only the Owner can add or remove staff. New staff create their own password on the sign-in page.</p>' : ''}
       <h2>Integrations</h2>
       <p class="muted">Keys and secrets are added on the server, never in the browser. None of these is connected in the demo.</p>
       <table><thead><tr><th scope="col">Service</th><th scope="col">Purpose</th><th scope="col">Status</th><th scope="col">Owner needs to provide</th></tr></thead>
@@ -468,7 +486,9 @@ Sample refill, refills, 390, 25</textarea></label>
     const mode = (args && args[0]) || '';
     if (mode === 'new') return productForm(null);
     if (mode === 'edit') return productForm(S().products.find((p) => p.id === args[1]));
+    const samples = S().products.filter((p) => /^Sample copy/.test(p.description || '')).length;
     return `<div class="ahead"><h1>Products</h1><a class="btn" href="#/admin/products/new">+ Add product</a></div>
+      ${samples ? `<p class="notice">${samples} sample products are still in the shop. <button class="btn ghost small danger" data-a="remove-samples">Delete all sample products</button></p>` : ''}
       <div class="pfilter">
         <label class="sr" for="pf-q">Search products</label><input id="pf-q" type="search" placeholder="Search by name" data-a-input="filter-products">
         <label class="sr" for="pf-c">Category</label><select id="pf-c" data-a-input="filter-products"><option value="">All categories</option>${S().categories.map((c) => `<option value="${esc(c.slug)}">${esc(c.name)}</option>`).join('')}</select>
@@ -689,7 +709,28 @@ Sample refill, refills, 390, 25</textarea></label>
       <ul class="olist">${done.map(card).join('') || '<li class="muted">None yet.</li>'}</ul>`;
   }
 
+  function inboxView() {
+    const items = S().inbox || [];
+    const label = { b2b: 'Business application', contact: 'Contact message', newsletter: 'Newsletter sign-up', gift_request: 'Gift card request' };
+    return `<h1>Messages and requests</h1>
+      <p class="help">Contact messages, business applications and gift card requests from customers. Mark each one done when handled.</p>
+      ${!BEa() ? '<p class="notice">Connects to the database on the live site.</p>' : ''}
+      <ul class="olist">${items.map((x) => `<li class="acard ${x.status === 'done' ? 'muted' : ''}">
+        <div class="ohead"><strong>${esc(label[x.kind] || x.kind)}</strong><span class="small">${esc(new Date(x.at).toLocaleString())}</span></div>
+        ${Object.entries(x.data || {}).map(([k, v]) => `<p class="small"><strong>${esc(k)}:</strong> ${esc(v)}</p>`).join('')}
+        <button class="btn ${x.status === 'done' ? 'ghost' : ''} small" data-a="inbox-done" data-id="${x.id}">${x.status === 'done' ? 'Mark as new' : 'Mark as done'}</button>
+      </li>`).join('') || '<li class="muted">Nothing yet.</li>'}</ul>`;
+  }
+  function passwordView() {
+    return `<h1>Change your password</h1>
+      <form class="stack acard" data-aform="set-password" style="max-width:420px">
+        <label>New password <input name="password" type="password" minlength="8" autocomplete="new-password" required></label>
+        <button class="btn small">Save new password</button>
+      </form>`;
+  }
+
   const VIEWS = {
+    inbox: inboxView, password: passwordView,
     editor, settings: settingsView, payments: paymentsView, categories: categoriesView,
     dashboard, orders, products, import: importView, coupons, reviews, returns: returnsView, support,
     po: purchasing, pos: posView, giftcards: giftcardsView, analytics, email: emailView, reports: reportsView,
@@ -761,7 +802,26 @@ Sample refill, refills, 390, 25</textarea></label>
 
   const savedFlash = (what) => { flashAdmin = `<p class="notice">${esc(what)} saved. <a href="#/" target="_blank" rel="noopener">View store</a></p>`; };
   const ACT = {
-    'admin-logout'() { sessionStorage.removeItem(ROLE_KEY); RL.render(); },
+    async 'admin-logout'() { sessionStorage.removeItem(ROLE_KEY); if (BEa()) await BEa().signOut(); location.hash = '#/admin'; RL.render(); },
+    'login-mode'(el) { loginMode = el.dataset.m; flashAdmin = ''; RL.render(); },
+    async 'inbox-done'(el) {
+      const be = BEa(); const id = +el.dataset.id;
+      const item = (S().inbox || []).find((x) => x.id === id); if (!item) return;
+      item.status = item.status === 'done' ? 'new' : 'done';
+      if (be) { const { error } = await be.sb.from('submissions').update({ status: item.status }).eq('id', id); if (error) RL.toast('Not saved: ' + error.message); }
+      RL.render();
+    },
+    async 'staff-remove'(el) {
+      if (!confirm(`Remove ${el.dataset.email} from the staff list? They will no longer be able to open the admin.`)) return;
+      try { await BEa().removeStaff(el.dataset.email); S().staff = S().staff.filter((x) => x.email !== el.dataset.email); RL.render(); } catch (e) { RL.toast(e.message); }
+    },
+    'remove-samples'() {
+      const n = S().products.filter((p) => /^Sample copy/.test(p.description || '')).length;
+      if (!n) return RL.toast('There are no sample products left.');
+      if (!confirm(`Delete all ${n} sample products? Your own products are kept.`)) return;
+      S().products = S().products.filter((p) => !/^Sample copy/.test(p.description || ''));
+      RL.save(); flashAdmin = `<p class="notice">${n} sample products deleted.</p>`; RL.render();
+    },
     'admin-menu'() { menuOpen = !menuOpen; const side = document.querySelector('.admin'); if (side) side.classList.toggle('menu-open', menuOpen); },
     'slide-add'() {
       S().site.slides.push({ kicker: '', title: 'New poster', text: '', cta: 'Shop now', link: '#/shop', bg: '#1D2B4F', kind: 'classic', image: '' });
@@ -922,7 +982,7 @@ Sample refill, refills, 390, 25</textarea></label>
       const i = +el.dataset.i;
       const form = el.closest('form');
       if (form) readSlide(form, S().site.slides[i]);
-      resizeImage(file, 1600).then((src) => { S().site.slides[i].image = src; if (RL.save()) savedFlash('Poster photo'); RL.render(); })
+      resizeImage(file, 1600).then((src) => RL.storeImage(src, 'posters')).then((src) => { S().site.slides[i].image = src; if (RL.save()) savedFlash('Poster photo'); RL.render(); })
         .catch(() => { flashAdmin = '<p class="notice bad">That file could not be read. Choose a JPG or PNG photo.</p>'; RL.render(); });
     },
     'cat-field'(el) {
@@ -936,14 +996,14 @@ Sample refill, refills, 390, 25</textarea></label>
       const file = el.files && el.files[0];
       const c = S().categories.find((x) => x.slug === el.dataset.slug);
       if (!file || !c) return;
-      resizeImage(file, 700).then((src) => { c.image = src; RL.save(); RL.render(); })
+      resizeImage(file, 700).then((src) => RL.storeImage(src, 'categories')).then((src) => { c.image = src; RL.save(); RL.render(); })
         .catch(() => { flashAdmin = '<p class="notice bad">That file could not be read. Choose a JPG or PNG photo.</p>'; RL.render(); });
     },
     'product-photos'(el) {
       const files = [...(el.files || [])].slice(0, Math.max(0, 6 - draft.images.length));
       if (!files.length) { RL.toast('You can add up to 6 photos.'); return; }
       const box = document.getElementById('draft-photos'); if (box) box.insertAdjacentHTML('beforeend', '<p class="small muted" id="ph-wait">Preparing photos…</p>');
-      Promise.all(files.map((f) => resizeImage(f, 900).catch(() => null))).then((list) => { list.filter(Boolean).forEach((src) => draft.images.push(src)); drawDraft(); el.value = ''; });
+      Promise.all(files.map((f) => resizeImage(f, 900).then((src) => RL.storeImage(src, 'products')).catch((e) => { RL.toast(e && e.message ? e.message : 'A photo could not be added.'); return null; }))).then((list) => { list.filter(Boolean).forEach((src) => draft.images.push(src)); drawDraft(); el.value = ''; });
     },
     'chat-online'(el) { S().site.chatOnline = el.checked; RL.save(); RL.render(); },
     'order-status'(el) { setOrderStatus(el.dataset.id, el.value); RL.render(); },
@@ -1091,9 +1151,44 @@ Sample refill, refills, 390, 25</textarea></label>
       location.hash = '#/admin/products';
       RL.render();
     },
-    'admin-login'(f) {
-      sessionStorage.setItem(ROLE_KEY, String(new FormData(f).get('role') || 'Support'));
-      location.hash = '#/admin';
+    async 'admin-login'(f) {
+      const be = BEa();
+      if (!be) {
+        sessionStorage.setItem(ROLE_KEY, String(new FormData(f).get('role') || 'Support'));
+        location.hash = '#/admin';
+        return RL.render();
+      }
+      const fd = new FormData(f);
+      const email = String(fd.get('email') || '').trim().toLowerCase();
+      const pw = String(fd.get('password') || '');
+      const btn = f.querySelector('button'); if (btn) { btn.disabled = true; btn.textContent = 'Please wait…'; }
+      try {
+        if (f.dataset.mode === 'reset') {
+          await be.resetPassword(email);
+          loginMode = 'in'; flashAdmin = '<p class="notice">Check your email for a link to choose a new password.</p>'; return RL.render();
+        }
+        if (f.dataset.mode === 'up') {
+          if (pw.length < 8) throw new Error('Use at least 8 characters for your password.');
+          const signedIn = await be.signUp(email, pw);
+          if (!signedIn) { loginMode = 'in'; flashAdmin = '<p class="notice">Account created. Open the confirmation email we sent to ' + esc(email) + ', then sign in here.</p>'; return RL.render(); }
+        } else {
+          await be.signIn(email, pw);
+        }
+        const r = await be.loadStaff(S());
+        if (!r) { await be.signOut(); throw new Error('This email is not on the staff list. Ask the owner to add it.'); }
+        sessionStorage.setItem(ROLE_KEY, r);
+        flashAdmin = `<p class="notice">Welcome. You are signed in as ${esc(r)}.</p>`;
+        location.hash = '#/admin';
+        RL.render();
+      } catch (e) {
+        flashAdmin = `<p class="notice bad">${esc(e.message)}</p>`;
+        RL.render();
+      }
+    },
+    async 'set-password'(f) {
+      const pw = String(new FormData(f).get('password') || '');
+      if (pw.length < 8) { flashAdmin = '<p class="notice bad">Use at least 8 characters.</p>'; return RL.render(); }
+      try { await BEa().updatePassword(pw); flashAdmin = '<p class="notice">Password changed.</p>'; location.hash = '#/admin'; } catch (e) { flashAdmin = `<p class="notice bad">${esc(e.message)}</p>`; }
       RL.render();
     },
     'add-product'(f) {
@@ -1219,10 +1314,20 @@ Sample refill, refills, 390, 25</textarea></label>
       lastAi = `Orders (excluding cancelled): ${o.length}. Revenue: ${money(rev)}. Top product: ${best ? best[0] + ' (' + best[1] + ' units)' : 'none yet'}.\nRecent customer questions: ${q || 'none yet'}.\n[Demo summary computed from the sample data. An AI model would write this in prose.]`;
       RL.render();
     },
-    'add-staff'(f) {
+    async 'add-staff'(f) {
       const fd = new FormData(f);
       const name = String(fd.get('name') || '').trim();
       if (!name) return;
+      if (BEa()) {
+        const email = String(fd.get('email') || '').trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { flashAdmin = '<p class="notice bad">Enter a valid email.</p>'; return RL.render(); }
+        try {
+          await BEa().addStaff(email, name, String(fd.get('role')));
+          S().staff = S().staff.filter((x) => x.email !== email).concat([{ id: email, email, name, role: String(fd.get('role')) }]);
+          flashAdmin = `<p class="notice">${esc(name)} added. They open the admin, choose "First time? Create your password" and use ${esc(email)}.</p>`;
+        } catch (e) { flashAdmin = `<p class="notice bad">${esc(e.message)}</p>`; }
+        return RL.render();
+      }
       S().staff.push({ id: 'U' + (S().staff.length + 1), name, role: String(fd.get('role')) });
       RL.save();
       RL.render();
@@ -1295,7 +1400,7 @@ Sample refill, refills, 390, 25</textarea></label>
         <a class="view-store" href="#/">View store</a>
       </header>
       <aside class="admin-side">
-        <p class="admin-role">Signed in as ${esc(role())} · <button class="link" data-a="admin-logout">Sign out</button></p>
+        <p class="admin-role">${BEa() && BEa().email ? esc(BEa().email) + '<br>' : ''}Signed in as ${esc(role())} · ${BEa() ? '<a href="#/admin/password">Change password</a> · ' : ''}<button class="link" data-a="admin-logout">Sign out</button></p>
         <nav aria-label="Admin">${nav}</nav>
       </aside>
       <div class="admin-scrim" data-a="admin-menu"></div>
@@ -1316,7 +1421,8 @@ Sample refill, refills, 390, 25</textarea></label>
     const before = lastUnread;
     const now = totalUnread();
     if (now > before) RL.toast('New chat message');
-    if (h.indexOf('#/admin/support') === 0 || h === '#/admin' || h.indexOf('#/admin/dashboard') === 0) {
+    const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && document.activeElement.id !== 'reply-text';
+    if (!typing && (h.indexOf('#/admin/support') === 0 || h === '#/admin' || h.indexOf('#/admin/dashboard') === 0 || h.indexOf('#/admin/orders') === 0 || h.indexOf('#/admin/payments') === 0 || h.indexOf('#/admin/inbox') === 0 || h.indexOf('#/admin/returns') === 0)) {
       const t = document.getElementById('reply-text');
       const typed = t ? t.value : '';
       const focused = t && document.activeElement === t;

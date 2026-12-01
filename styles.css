@@ -605,3 +605,5 @@ body.in-admin { background: #F3F4F7; }
 .admin-login label { display: grid; gap: 4px; font-size: .9rem; }
 .admin-login select { font: inherit; font-size: 16px; padding: 10px; border: 1px solid #CDD1D9; border-radius: 6px; }
 .admin-login .btn { width: 100%; padding: 12px; border-radius: 6px; }
+.loading { padding: 60px 0; text-align: center; color: var(--muted); }
+.admin-login img { border-radius: 50%; }

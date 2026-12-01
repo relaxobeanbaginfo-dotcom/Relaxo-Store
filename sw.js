@@ -1,8 +1,9 @@
-/* Relaxo demo service worker: caches the app shell so the store opens offline.
-   Live data is not cached. Bump CACHE when shell files change. */
-const CACHE = 'relaxo-demo-v10';
-const SHELL = ['./', 'index.html', 'styles.css', 'data.js', 'app.js', 'admin.js', 'manifest.json', 'logo.jpg',
-  'icons/icon-192.png', 'icons/icon-512.png'];
+/* Relaxo service worker: always loads the newest version when online,
+   and falls back to the saved copy when the visitor is offline.
+   Shop data (products, orders, chat) always comes from the server. */
+const CACHE = 'relaxo-v12';
+const SHELL = ['./', 'index.html', 'styles.css', 'supabase-config.js', 'backend.js', 'data.js', 'app.js', 'admin.js',
+  'manifest.json', 'logo.jpg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -13,8 +14,13 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
-  if (url.origin !== location.origin) return; // fonts and other third-party requests go straight to the network
+  if (url.origin !== location.origin) return; // database, fonts and libraries go straight to the network
   e.respondWith(
-    caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request).catch(() => caches.match('index.html')))
+    fetch(e.request)
+      .then((res) => {
+        if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+        return res;
+      })
+      .catch(() => caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || caches.match('index.html')))
   );
 });

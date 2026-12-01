@@ -1,0 +1,296 @@
+/* Relaxo store: connection to the Supabase database.
+   Loaded before app.js. When it is active, the shop reads products and settings
+   from the database, orders go to the server (which re-checks prices and stock),
+   live chat works across devices, and staff sign in with email and password.
+   When it is not active (opened as a local file, or ?demo), the store runs as
+   the browser-only demo. */
+(function () {
+  const cfg = window.RELAXO_SUPABASE;
+  const lib = window.supabase;
+  let demoFlag = false;
+  try { demoFlag = /[?&]demo\b/.test(location.search) || localStorage.getItem('relaxo-demo') === '1'; } catch (e) { /* ignore */ }
+  const active = !!(cfg && lib && lib.createClient && location.protocol !== 'file:' && !demoFlag);
+  if (!active) { window.RELAXO_BE = { active: false }; return; }
+
+  const sb = lib.createClient(cfg.url, cfg.publishableKey, { auth: { persistSession: true, autoRefreshToken: true } });
+
+  /* What lives where. */
+  const PUBLIC_KEYS = ['products', 'categories', 'site', 'settings', 'coupons', 'pickupPoints'];
+  const PRIVATE_KEYS = ['giftCards', 'suppliers', 'purchaseOrders', 'emailTemplates', 'emailLog', 'webhooks', 'webhookLog'];
+
+  const BE = {
+    active: true, sb, role: null, email: '', hasPublic: false,
+    lastPublic: '', lastPrivate: '', orderHash: {}, subHash: {}, stockBase: {}, giftBase: {},
+  };
+  const json = (v) => JSON.stringify(v);
+  const errText = (e) => (e && (e.message || e.error_description || e.msg)) || 'Something went wrong. Please try again.';
+
+  function stockMap(products) {
+    const m = {};
+    (products || []).forEach((p) => (p.variants || []).forEach((v) => { m[v.id] = v.stock; }));
+    return m;
+  }
+  function giftMap(cards) { const m = {}; (cards || []).forEach((g) => { m[g.code] = g.balance; }); return m; }
+  function publicDoc(state) {
+    const d = {};
+    PUBLIC_KEYS.forEach((k) => { d[k] = state[k]; });
+    d.reviews = (state.reviews || []).filter((r) => r.status === 'approved');
+    return d;
+  }
+  function privateDoc(state) { const d = {}; PRIVATE_KEYS.forEach((k) => { d[k] = state[k]; }); return d; }
+
+  /* ---------- reading ---------- */
+  BE.loadPublic = async function (state) {
+    const { data, error } = await sb.from('store_docs').select('data').eq('key', 'public').maybeSingle();
+    if (error) throw error;
+    if (!data || !data.data || !data.data.products) return false;
+    const d = data.data;
+    PUBLIC_KEYS.forEach((k) => { if (d[k] !== undefined) state[k] = d[k]; });
+    const pending = (state.reviews || []).filter((r) => r.status !== 'approved' && r.subId);
+    state.reviews = (d.reviews || []).concat(pending);
+    BE.hasPublic = true;
+    BE.lastPublic = json(publicDoc(state));
+    BE.stockBase = stockMap(state.products);
+    return true;
+  };
+
+  BE.restoreSession = async function (state) {
+    const { data } = await sb.auth.getSession();
+    if (!data || !data.session) return null;
+    return BE.loadStaff(state);
+  };
+
+  BE.loadStaff = async function (state) {
+    const { data: role, error } = await sb.rpc('staff_role');
+    if (error || !role) { BE.role = null; return null; }
+    BE.role = role;
+    const { data: u } = await sb.auth.getUser();
+    BE.email = (u && u.user && u.user.email) || '';
+    // the shop's data, seeded from this browser the first time
+    if (!BE.hasPublic) {
+      const ok = await BE.loadPublic(state);
+      if (!ok) await BE.pushPublic(state, true);
+    }
+    const { data: priv } = await sb.from('store_docs').select('data').eq('key', 'private').maybeSingle();
+    if (priv && priv.data) PRIVATE_KEYS.forEach((k) => { if (priv.data[k] !== undefined) state[k] = priv.data[k]; });
+    else await BE.pushPrivate(state, true);
+    BE.lastPrivate = json(privateDoc(state));
+    BE.giftBase = giftMap(state.giftCards);
+    const { data: staff } = await sb.from('staff').select('email,name,role').order('created_at');
+    if (staff) state.staff = staff.map((s) => ({ id: s.email, email: s.email, name: s.name || s.email, role: s.role }));
+    await BE.pullAdmin(state);
+    return role;
+  };
+
+  /* Orders, chat and customer forms, refreshed while the admin is open. */
+  BE.pullAdmin = async function (state) {
+    if (!BE.role) return false;
+    let changed = false;
+    const [o, c, s] = await Promise.all([
+      sb.from('orders').select('id,data').order('created_at', { ascending: false }).limit(500),
+      sb.from('chat_messages').select('*').order('id', { ascending: false }).limit(1000),
+      sb.from('submissions').select('*').order('at', { ascending: false }).limit(500),
+    ]);
+    if (o.data) {
+      const fresh = o.data.map((r) => r.data);
+      const before = json(state.orders);
+      state.orders = fresh;
+      BE.orderHash = {};
+      fresh.forEach((x) => { BE.orderHash[x.id] = json(x); });
+      if (before !== json(state.orders)) changed = true;
+    }
+    if (c.data) {
+      const msgs = c.data.slice().reverse();
+      const meta = state.chatMeta || (state.chatMeta = {});
+      const next = msgs.map((m) => {
+        if (m.name || m.phone) meta[m.session_id] = Object.assign(meta[m.session_id] || { seen: '' }, m.name ? { name: m.name } : {}, m.phone ? { phone: m.phone } : {});
+        return { sid: m.id, sessionId: m.session_id, from: m.sender, text: m.text, at: m.at };
+      });
+      const local = (state.chat || []).filter((m) => !m.sid);
+      if (json(next) !== json((state.chat || []).filter((m) => m.sid))) changed = true;
+      state.chat = next.concat(local);
+    }
+    if (s.data) {
+      const keepReturns = (state.returns || []).filter((r) => !r.subId);
+      const returns = []; const pendingReviews = []; const inbox = [];
+      s.data.forEach((row) => {
+        const d = row.data || {};
+        if (row.kind === 'return') returns.push(Object.assign({ id: 'RT' + row.id, status: 'Requested', at: String(row.at).slice(0, 10) }, d, { subId: row.id, status: d.status || (row.status === 'new' ? 'Requested' : row.status) }));
+        else if (row.kind === 'review') { if (row.status === 'new') pendingReviews.push(Object.assign({ id: 'RV' + row.id, rating: 5, status: 'pending', at: String(row.at).slice(0, 10) }, d, { subId: row.id, status: 'pending' })); }
+        else inbox.push({ id: row.id, kind: row.kind, data: d, status: row.status, at: row.at });
+      });
+      const nextSubs = json([returns, pendingReviews, inbox]);
+      if (nextSubs !== BE.lastSubs) changed = true;
+      BE.lastSubs = nextSubs;
+      state.returns = returns.concat(keepReturns);
+      state.reviews = (state.reviews || []).filter((r) => r.status === 'approved' || !r.subId).concat(pendingReviews.filter((p) => !(state.reviews || []).some((r) => r.subId === p.subId && r.status === 'approved')));
+      state.inbox = inbox;
+      BE.subHash = {};
+      returns.forEach((r) => { BE.subHash['r' + r.subId] = json(r); });
+      pendingReviews.forEach((r) => { BE.subHash['v' + r.subId] = json(r); });
+    }
+    return changed;
+  };
+
+  /* ---------- writing (staff) ---------- */
+  BE.pushPublic = async function (state, force) {
+    // Keep stock that customers bought since this page loaded.
+    const { data: cur } = await sb.from('store_docs').select('data').eq('key', 'public').maybeSingle();
+    if (cur && cur.data && cur.data.products && !force) {
+      const srv = stockMap(cur.data.products);
+      (state.products || []).forEach((p) => (p.variants || []).forEach((v) => {
+        const base = BE.stockBase[v.id]; const now = srv[v.id];
+        if (base != null && now != null && now < base) v.stock = Math.max(0, v.stock - (base - now));
+      }));
+    }
+    const doc = publicDoc(state);
+    const { error } = await sb.from('store_docs').upsert({ key: 'public', data: doc, updated_at: new Date().toISOString() });
+    if (error) throw error;
+    BE.lastPublic = json(doc); BE.stockBase = stockMap(state.products); BE.hasPublic = true;
+  };
+  BE.pushPrivate = async function (state, force) {
+    const { data: cur } = await sb.from('store_docs').select('data').eq('key', 'private').maybeSingle();
+    if (cur && cur.data && cur.data.giftCards && !force) {
+      const srv = giftMap(cur.data.giftCards);
+      (state.giftCards || []).forEach((g) => {
+        const base = BE.giftBase[g.code]; const now = srv[g.code];
+        if (base != null && now != null && now < base) g.balance = Math.max(0, g.balance - (base - now));
+      });
+    }
+    const doc = privateDoc(state);
+    const { error } = await sb.from('store_docs').upsert({ key: 'private', data: doc, updated_at: new Date().toISOString() });
+    if (error) throw error;
+    BE.lastPrivate = json(doc); BE.giftBase = giftMap(state.giftCards);
+  };
+
+  let timer = null; let busy = false; let again = false; let stateRef = null;
+  BE.queuePush = function (state) {
+    if (!BE.role) return;
+    stateRef = state;
+    clearTimeout(timer);
+    timer = setTimeout(flush, 700);
+  };
+  async function flush() {
+    if (busy) { again = true; return; }
+    busy = true;
+    const state = stateRef;
+    try {
+      if (json(publicDoc(state)) !== BE.lastPublic) await BE.pushPublic(state);
+      if (json(privateDoc(state)) !== BE.lastPrivate) await BE.pushPrivate(state);
+      // orders the staff changed (status, payment check, courier) or created (POS)
+      const rows = (state.orders || []).filter((o) => o && o.id && BE.orderHash[o.id] !== json(o))
+        .map((o) => ({ id: o.id, phone: String((o.customer && o.customer.phone) || ''), status: o.status || 'Placed', trx_id: o.manualPay && o.manualPay.trxId ? o.manualPay.trxId : null, data: o, updated_at: new Date().toISOString() }));
+      if (rows.length) {
+        const { error } = await sb.from('orders').upsert(rows);
+        if (error) throw error;
+        rows.forEach((r) => { BE.orderHash[r.id] = json(r.data); });
+      }
+      // staff replies in live chat
+      const out = (state.chat || []).filter((m) => !m.sid && m.from === 'agent');
+      for (const m of out) {
+        const { data, error } = await sb.from('chat_messages').insert({ session_id: m.sessionId, sender: 'agent', text: m.text }).select('id').single();
+        if (error) throw error;
+        m.sid = data.id;
+      }
+      // return requests and reviews the staff handled
+      for (const r of (state.returns || []).filter((x) => x.subId && BE.subHash['r' + x.subId] !== json(x))) {
+        await sb.from('submissions').update({ data: r, status: r.status === 'Requested' ? 'new' : String(r.status).toLowerCase() }).eq('id', r.subId);
+        BE.subHash['r' + r.subId] = json(r);
+      }
+      for (const r of (state.reviews || []).filter((x) => x.subId && BE.subHash['v' + x.subId] && BE.subHash['v' + x.subId] !== json(x))) {
+        await sb.from('submissions').update({ status: r.status === 'approved' ? 'approved' : 'rejected' }).eq('id', r.subId);
+        delete BE.subHash['v' + r.subId];
+      }
+      if (window.RELAXO_SYNC_STATUS) window.RELAXO_SYNC_STATUS('ok');
+    } catch (e) {
+      console.warn('Save to database failed', e);
+      if (window.RELAXO_SYNC_STATUS) window.RELAXO_SYNC_STATUS('error', errText(e));
+    }
+    busy = false;
+    if (again) { again = false; flush(); }
+  }
+  BE.flushNow = () => { clearTimeout(timer); return flush(); };
+
+  /* ---------- staff accounts ---------- */
+  BE.signIn = async (email, password) => {
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw new Error(error.message === 'Email not confirmed' ? 'Open the confirmation email we sent you first, then sign in.' : 'Wrong email or password.');
+  };
+  BE.signUp = async (email, password) => {
+    const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + '/?admin=1' } });
+    if (error) throw new Error(errText(error));
+    return !!(data && data.session);
+  };
+  BE.resetPassword = async (email) => {
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/?admin=1&reset=1' });
+    if (error) throw new Error(errText(error));
+  };
+  BE.updatePassword = async (password) => {
+    const { error } = await sb.auth.updateUser({ password });
+    if (error) throw new Error(errText(error));
+  };
+  BE.signOut = async () => { await sb.auth.signOut(); BE.role = null; BE.email = ''; };
+  BE.addStaff = async (email, name, role) => {
+    const { error } = await sb.from('staff').upsert({ email: email.toLowerCase(), name, role });
+    if (error) throw new Error(errText(error));
+  };
+  BE.removeStaff = async (email) => {
+    const { error } = await sb.from('staff').delete().eq('email', email);
+    if (error) throw new Error(errText(error));
+  };
+
+  /* ---------- customers ---------- */
+  BE.placeOrder = async (payload) => {
+    const { data, error } = await sb.rpc('place_order', { p: payload });
+    if (error) throw new Error(errText(error));
+    return data;
+  };
+  BE.track = async (id, phone) => {
+    const { data, error } = await sb.rpc('track_order', { p_id: id, p_phone: phone });
+    if (error) throw new Error(errText(error));
+    return data;
+  };
+  BE.giftBalance = async (code) => {
+    const { data, error } = await sb.rpc('gift_balance', { p_code: code });
+    if (error) return null;
+    return data;
+  };
+  BE.submit = async (kind, data) => {
+    const { error } = await sb.rpc('submit_form', { p_kind: kind, p_data: data });
+    if (error) throw new Error(errText(error));
+  };
+  BE.chatSend = async (session, sender, text, name, phone) => {
+    const { error } = await sb.rpc('chat_send', { p_session: session, p_sender: sender, p_text: text, p_name: name || null, p_phone: phone || null });
+    if (error) throw new Error(errText(error));
+  };
+  BE.chatPull = async (state, session) => {
+    const mine = (state.chat || []).filter((m) => m.sessionId === session && m.sid);
+    const after = mine.reduce((a, m) => Math.max(a, m.sid), 0);
+    const { data, error } = await sb.rpc('chat_get', { p_session: session, p_after: after });
+    if (error || !data || !data.length) return false;
+    state.chat = (state.chat || []).filter((m) => !(m.sessionId === session && !m.sid));
+    data.forEach((m) => state.chat.push({ sid: m.id, sessionId: m.session_id, from: m.sender, text: m.text, at: m.at }));
+    return true;
+  };
+
+  /* ---------- photos ---------- */
+  BE.storeImage = async (dataUrl, folder) => {
+    if (!BE.role || !/^data:/.test(String(dataUrl))) return dataUrl;
+    const blob = await (await fetch(dataUrl)).blob();
+    const ext = blob.type === 'image/png' ? 'png' : 'jpg';
+    const path = `${folder || 'misc'}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const { error } = await sb.storage.from('media').upload(path, blob, { contentType: blob.type, cacheControl: '31536000', upsert: false });
+    if (error) throw new Error('Photo upload failed: ' + errText(error));
+    return sb.storage.from('media').getPublicUrl(path).data.publicUrl;
+  };
+
+  /* Links in confirmation and password emails come back here. */
+  sb.auth.onAuthStateChange((event) => {
+    if (event === 'PASSWORD_RECOVERY') setTimeout(() => { location.hash = '#/admin/password'; }, 50);
+    else if (event === 'SIGNED_IN' && /[?&]admin=1/.test(location.search) && !/#\/admin/.test(location.hash)) {
+      setTimeout(() => { location.hash = /reset=1/.test(location.search) ? '#/admin/password' : '#/admin'; }, 50);
+    }
+  });
+
+  window.RELAXO_BE = BE;
+})();

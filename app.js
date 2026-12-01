@@ -14,7 +14,8 @@
   const money = (n) => '৳ ' + Math.round(n).toLocaleString('en-US');
   const today = () => new Date().toISOString().slice(0, 10);
   const qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== '' && v != null && v !== false)).toString();
-  const PAY = { cod: 'Cash on delivery', bkash: 'bKash (test)', nagad: 'Nagad (test)', card: 'Card (test)', po: 'Purchase order' };
+  const PAY = { cod: 'Cash on delivery', bkash: 'bKash', nagad: 'Nagad', rocket: 'Rocket', card: 'Card', po: 'Purchase order' };
+  const BE = window.RELAXO_BE && window.RELAXO_BE.active ? window.RELAXO_BE : null;
 
   let deferredInstall = null;
   let chatOpen = false;
@@ -91,7 +92,8 @@
   function reset() { const s = migrate(R.seed()); localStorage.setItem(KEY, JSON.stringify(s)); return s; }
   let state = load();
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch (e) { toast('Storage is full. Use smaller photos or remove some. The live store saves photos on the server instead.'); return false; }
+    if (BE) BE.queuePush(state);
+    try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch (e) { if (BE) return true; toast('Storage is full. Use smaller photos or remove some.'); return false; }
   }
   function replaceState(s) { state = migrate(s); save(); render(); }
   function track(name, params) {
@@ -250,6 +252,11 @@
   function updateSummary(f) {
     const el = $('#summary');
     const o = readCheckoutOpts(f);
+    const gcode = String(o.giftCode || '').trim().toUpperCase();
+    if (BE && gcode.length >= 6 && !state.giftCards.some((g) => g.code === gcode) && updateSummary.asked !== gcode) {
+      updateSummary.asked = gcode;
+      BE.giftBalance(gcode).then((bal) => { if (bal != null) { state.giftCards.push({ code: gcode, balance: bal }); updateSummary(f); } });
+    }
     const t = computeTotals(o);
     if (el) el.innerHTML = summaryHtml(t);
     document.querySelectorAll('.pay-box').forEach((b) => {
@@ -294,6 +301,8 @@
       return;
     }
 
+    if (BE && BE.hasPublic) return placeOrderServer(f, { o, lines, t, name, phone, email, address, manual });
+
     lines.forEach((x) => { x.v.stock -= x.l.qty; });
     if (t.gc) t.gc.balance -= t.giftUsed;
     if (state.account.loggedIn) state.account.points = state.account.points - t.pointsSpent + (ST().loyalty.on ? Math.floor(t.total / 100) * ST().loyalty.earnPer100 : 0);
@@ -321,6 +330,42 @@
     flash = manual ? `<p class="notice">Order placed. We are checking your ${esc(manual.method)} payment (TrxID ${esc(manual.trxId)}). You will see "Payment verified" here once our team confirms it.</p>` : '<p class="notice">Order placed. Pay in cash when your order arrives.</p>';
     location.hash = '#/order/' + id;
     render();
+  }
+
+  async function placeOrderServer(f, c) {
+    const { o, lines, t, name, phone, email, address, manual } = c;
+    const btn = f.querySelector('button[type=submit]');
+    const box = $('#form-errors');
+    if (btn) { btn.disabled = true; btn.textContent = 'Placing your order…'; }
+    const payload = {
+      channel: 'Web',
+      customer: { name, phone, email, zone: o.zone, address: o.delivery === 'delivery' ? address : '' },
+      delivery: o.delivery === 'delivery' ? 'Delivery' : 'Store pickup',
+      pickupPoint: o.delivery === 'pickup' ? (new FormData(f).get('pickup') || '') : null,
+      items: lines.map((x) => ({ productId: x.p.id, variantId: x.v.id, name: x.p.name, label: x.v.label, qty: x.l.qty, unit: x.unit })),
+      payment: PAY[o.payment] || o.payment,
+      couponCode: t.coupon ? t.coupon.code : '',
+      giftCode: t.gc ? t.gc.code : '',
+      total: t.total,
+      manualPay: manual ? { method: manual.method, to: manual.to, sender: manual.sender, trxId: manual.trxId } : null,
+    };
+    try {
+      const order = await BE.placeOrder(payload);
+      order.customer = payload.customer;
+      state.orders = state.orders.filter((x) => x.id !== order.id);
+      state.orders.unshift(order);
+      lines.forEach((x) => { x.v.stock = Math.max(0, x.v.stock - x.l.qty); });
+      if (state.buyNow) state.buyNow = null; else state.cart = [];
+      state.cartCoupon = '';
+      track('purchase', { orderId: order.id, value: order.total });
+      try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+      flash = order.manualPay ? `<p class="notice">Order placed. We are checking your ${esc(order.manualPay.method)} payment (TrxID ${esc(order.manualPay.trxId)}). You will see "Payment verified" here once our team confirms it.</p>` : '<p class="notice">Order placed. Pay in cash when your order arrives. We will call you to confirm.</p>';
+      location.hash = '#/order/' + order.id;
+      render();
+    } catch (e) {
+      if (box) { box.innerHTML = `<p>${esc(e.message)}</p>`; box.focus(); }
+      if (btn) { btn.disabled = false; btn.textContent = 'Place order'; }
+    }
   }
 
   /* ---------- shared layout pieces ---------- */
@@ -704,7 +749,7 @@
         <fieldset><legend>Discounts</legend>
           <label>Coupon <input name="coupon" value="${esc(state.cartCoupon)}" autocomplete="off"></label>
           ${ST().gift.on ? '<label>Gift card code <input name="gift" autocomplete="off" placeholder="GC-XXXX-XXXX"></label>' : ''}
-          ${ST().loyalty.on && acc.loggedIn ? `<label class="chk"><input type="checkbox" name="loyalty"> Use loyalty points (you have ${acc.points}, worth ${money(Math.floor(acc.points * ST().loyalty.pointValue))})</label>` : ''}
+          ${ST().loyalty.on && acc.loggedIn && !BE ? `<label class="chk"><input type="checkbox" name="loyalty"> Use loyalty points (you have ${acc.points}, worth ${money(Math.floor(acc.points * ST().loyalty.pointValue))})</label>` : ''}
         </fieldset>
         <div id="form-errors" class="errors" role="alert" tabindex="-1"></div>
         <button class="btn" type="submit">Place order</button>
@@ -953,7 +998,7 @@
   /* ---------- chat widget ---------- */
   function chatSession() {
     let s = localStorage.getItem('relaxo-chat-session');
-    if (!s) { s = 'S' + Date.now().toString(36); localStorage.setItem('relaxo-chat-session', s); }
+    if (!s) { s = 'S' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); localStorage.setItem('relaxo-chat-session', s); }
     return s;
   }
   let chatSeen = 0;
@@ -999,6 +1044,7 @@
 
   /* ---------- rendering and events ---------- */
   function render() {
+    if (/access_token=|type=recovery|error_description=/.test(location.hash)) { const a = $('#app'); if (a) a.innerHTML = '<p class="loading">Signing you in…</p>'; return; }
     const h = location.hash || '#/';
     if (h.indexOf('#/admin') === 0) {
       $('#header').innerHTML = '';
@@ -1108,7 +1154,7 @@
       render();
     },
     install() { if (!deferredInstall) return; deferredInstall.prompt(); deferredInstall = null; render(); },
-    'chat-toggle'() { chatOpen = !chatOpen; renderChat(); },
+    'chat-toggle'() { chatOpen = !chatOpen; renderChat(); if (BE && chatOpen) BE.chatPull(state, chatSession()).then((n) => { if (n) renderChat(); }); },
     'pdp-photo'(el) { const box = document.querySelector('.pdp-img'); if (box) box.innerHTML = photo(el.dataset.src, 'Product photo'); },
   };
 
@@ -1137,22 +1183,36 @@
       const author = String(fd.get('author') || '').trim();
       const text = String(fd.get('text') || '').trim();
       if (!author || !text) return toast('Add your name and review text.');
-      state.reviews.push({ id: 'R' + Date.now().toString(36), productId: f.dataset.pid, author, rating: parseInt(fd.get('rating'), 10) || 5, text, status: 'pending', at: today() });
+      const rv = { id: 'R' + Date.now().toString(36), productId: f.dataset.pid, author, rating: parseInt(fd.get('rating'), 10) || 5, text, status: 'pending', at: today() };
+      if (BE) { BE.submit('review', rv).then(() => { flash = '<p class="notice">Thanks. Your review will show after the owner approves it.</p>'; render(); }).catch((e) => toast(e.message)); return; }
+      state.reviews.push(rv);
       fireWebhook('review.created', { productId: f.dataset.pid });
       save();
       flash = '<p class="notice">Thanks. Your review will show after the owner approves it.</p>';
       render();
     },
-    track(f) {
+    async track(f) {
       const fd = new FormData(f);
+      if (BE) {
+        const id = String(fd.get('id') || '').trim().toUpperCase(); const ph = String(fd.get('phone') || '').trim();
+        try {
+          const o = await BE.track(id, ph);
+          if (o) { o.customer = Object.assign({}, o.customer, { phone: ph }); state.orders = state.orders.filter((x) => x.id !== o.id); state.orders.push(o); }
+        } catch (e) { /* show not found */ }
+      }
       location.hash = '#/track?' + new URLSearchParams({ id: String(fd.get('id') || '').trim().toUpperCase(), phone: String(fd.get('phone') || '').trim() }).toString();
     },
     return(f) {
       const fd = new FormData(f);
       const id = String(fd.get('orderId') || '').trim().toUpperCase();
       const reason = String(fd.get('reason') || '').trim();
-      if (!state.orders.find((o) => o.id === id)) return toast('Enter a valid order number.');
+      if (!BE && !state.orders.find((o) => o.id === id)) return toast('Enter a valid order number.');
       if (!reason) return toast('Tell us why you want to return or exchange.');
+      if (BE) {
+        BE.submit('return', { orderId: id, type: String(fd.get('type') || 'Return'), item: String(fd.get('item') || '').trim(), reason, status: 'Requested', at: today() })
+          .then(() => { flash = '<p class="notice">Request received. Our team will contact you.</p>'; render(); }).catch((e) => toast(e.message));
+        return;
+      }
       state.returns.unshift({ id: 'RT' + (state.returns.length + 1001), orderId: id, type: String(fd.get('type') || 'Return'), item: String(fd.get('item') || '').trim(), reason, status: 'Requested', at: today() });
       save();
       flash = '<p class="notice">Request received. Staff review it in Admin, then the status changes here.</p>';
@@ -1169,6 +1229,12 @@
     },
     'buy-gift'(f) {
       const amount = parseInt(new FormData(f).get('amount'), 10) || 500;
+      if (BE) {
+        const fd = new FormData(f);
+        BE.submit('gift_request', { amount, to: String(fd.get('to') || ''), message: String(fd.get('message') || '') })
+          .then(() => { flash = `<p class="notice">Gift card request for ${money(amount)} received. We will call you to take payment and send the code.</p>`; render(); }).catch((e) => toast(e.message));
+        return;
+      }
       const rnd = (n) => Math.random().toString(36).slice(2, 2 + n).toUpperCase().padEnd(n, 'X');
       const code = 'GC-' + rnd(4) + '-' + rnd(4);
       state.giftCards.unshift({ code, balance: amount, initial: amount, createdAt: today() });
@@ -1176,8 +1242,9 @@
       flash = `<p class="notice">Gift card created in this demo. Code: <strong>${code}</strong>. Balance ${money(amount)}.</p>`;
       render();
     },
-    'check-gift'(f) {
+    async 'check-gift'(f) {
       const code = String(new FormData(f).get('code') || '').trim().toUpperCase();
+      if (BE) { const bal = await BE.giftBalance(code); flash = bal != null ? `<p class="notice">Balance on ${esc(code)}: ${money(bal)}</p>` : '<p class="notice bad">Gift card not found.</p>'; return render(); }
       const g = state.giftCards.find((x) => x.code === code);
       flash = g ? `<p class="notice">Balance on ${esc(code)}: ${money(g.balance)}</p>` : '<p class="notice bad">Gift card not found.</p>';
       render();
@@ -1187,6 +1254,7 @@
       const company = String(fd.get('company') || '').trim();
       const email = String(fd.get('email') || '').trim();
       if (!company || !email) return toast('Enter the company name and email.');
+      if (BE) BE.submit('b2b', { company, email, contact: String(fd.get('contact') || '').trim(), licence: String(fd.get('licence') || '').trim(), volume: String(fd.get('volume') || '') }).catch(() => {});
       state.account = Object.assign({}, state.account, {
         loggedIn: true, name: state.account.name || String(fd.get('contact') || '').trim(), email,
         business: true, pending: true, businessName: company, licence: String(fd.get('licence') || '').trim(),
@@ -1201,6 +1269,10 @@
       const contact = String(fd.get('contact') || '').trim();
       const text = String(fd.get('text') || '').trim();
       if (!name || !contact || !text) return toast('Fill in name, contact and message.');
+      if (BE) {
+        BE.submit('contact', { name, contact, text }).then(() => { flash = '<p class="notice">Thanks. Your message reached our team. We will reply soon.</p>'; render(); }).catch((e) => toast(e.message));
+        return;
+      }
       state.chat.push({ sessionId: 'C' + Date.now().toString(36), from: 'customer', text: `${name} (${contact}): ${text}`, at: new Date().toISOString() });
       save();
       flash = '<p class="notice">Thanks. Your message reached the staff inbox. Staff reply in Admin.</p>';
@@ -1215,6 +1287,20 @@
       const nm = String(fd.get('name') || '').trim(); const ph = String(fd.get('phone') || '').trim();
       if (nm) meta.name = nm; if (ph) meta.phone = ph;
       const first = !state.chat.some((m) => m.sessionId === sid);
+      if (BE) {
+        const i0 = $('#chat-input'); if (i0) i0.value = '';
+        state.chat.push({ sessionId: sid, from: 'customer', text, at: new Date().toISOString() });
+        renderChat();
+        (async () => {
+          try {
+            await BE.chatSend(sid, 'customer', text, meta.name, meta.phone);
+            if (!state.site.chatOnline) await BE.chatSend(sid, 'bot', botReply(text) + ' Our team will also reply here when we are back online.');
+            else if (first) await BE.chatSend(sid, 'bot', 'Thanks! A Relaxo team member will reply here in a few minutes.');
+            await BE.chatPull(state, sid); renderChat();
+          } catch (e) { toast(e.message); }
+        })();
+        return;
+      }
       state.chat.push({ sessionId: sid, from: 'customer', text, at: new Date().toISOString() });
       if (!state.site.chatOnline) state.chat.push({ sessionId: sid, from: 'bot', text: botReply(text) + ' Our team will also reply here when we are back online.', at: new Date().toISOString() });
       else if (first) state.chat.push({ sessionId: sid, from: 'bot', text: 'Thanks! A Relaxo team member will reply here in a few minutes.', at: new Date().toISOString() });
@@ -1277,11 +1363,34 @@
     DEFAULT_SLIDES, defaultSite, art,
     money, esc, today, track, save, render, toast, replaceState, reset: () => replaceState(R.seed()),
     productById, stockOf, computeTotals, queueEmail, fireWebhook, isBusiness, returnPolicyDraft, defaultSettings,
+    BE, storeImage: (src, folder) => (BE && BE.role ? BE.storeImage(src, folder) : Promise.resolve(src)),
+    setState: (s) => { state = s; },
     setFlash(h) { flash = h; },
   };
 
   if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', render); else render();
+  async function boot() {
+    if (BE) {
+      const app = $('#app'); if (app) app.innerHTML = '<p class="loading">Loading the shop…</p>';
+      try { await BE.loadPublic(state); } catch (e) { console.warn('Could not load the shop data', e); }
+      try { await BE.restoreSession(state); } catch (e) { console.warn(e); }
+      // live chat for customers: check for replies
+      setInterval(() => {
+        if ((location.hash || '').indexOf('#/admin') === 0) return;
+        const sid = chatSession();
+        if (!chatOpen && !state.chat.some((m) => m.sessionId === sid)) return;
+        BE.chatPull(state, sid).then((n) => { if (n) renderChat(); }).catch(() => {});
+      }, chatOpen ? 4000 : 6000);
+      // admin: refresh orders, chats and forms
+      setInterval(() => {
+        if ((location.hash || '').indexOf('#/admin') !== 0 || !BE.role) return;
+        BE.pullAdmin(state).then((changed) => { if (changed && window.RELAXO_ADMIN && window.RELAXO_ADMIN.onLiveUpdate) window.RELAXO_ADMIN.onLiveUpdate(); }).catch(() => {});
+      }, 8000);
+    }
+    render();
+  }
+  window.RELAXO_SYNC_STATUS = (s, msg) => { if (s === 'error') toast('Not saved to the server: ' + msg); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
