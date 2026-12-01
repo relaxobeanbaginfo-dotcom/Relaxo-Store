@@ -241,6 +241,7 @@
         <label>Status <select id="st-${esc(o.id)}" data-a-change="order-status" data-id="${esc(o.id)}">${STATUSES.map((st) => `<option ${st === o.status ? 'selected' : ''}>${st}</option>`).join('')}</select></label>
         <div class="row wrap">
           <a class="btn ghost small" href="#/invoice/${esc(o.id)}" target="_blank" rel="noopener">Invoice</a>
+          ${['Owner', 'Manager'].includes(role()) ? `<button class="btn ghost small danger" data-a="order-del" data-id="${esc(o.id)}">Delete</button>` : ''}
           ${waNum(o.customer.phone) ? `<details class="wa-menu"><summary class="btn small wa-btn">WhatsApp customer</summary><div>${waTemplates(o).map(([l, t]) => `<a href="https://wa.me/${waNum(o.customer.phone)}?text=${encodeURIComponent(t)}" target="_blank" rel="noopener">${l}</a>`).join('')}</div></details>` : ''}
           ${ST().steadfast.on && ST().steadfast.connected && !o.courier && o.delivery === 'Delivery' && o.status !== 'Delivered' ? `<button class="btn small" data-a="send-steadfast" data-id="${esc(o.id)}" ${o.manualPay && o.manualPay.status === 'pending' ? 'disabled title="Verify the payment first"' : ''}>Send to Steadfast</button>` : ''}
         </div>
@@ -1116,6 +1117,18 @@ Sample refill, refills, 390, 25</textarea></label>
 
   const savedFlash = (what) => { flashAdmin = `<p class="notice">${esc(what)} saved. <a href="#/" target="_blank" rel="noopener">View store</a></p>`; };
   const ACT = {
+    async 'order-del'(el) {
+      const o = S().orders.find((x) => x.id === el.dataset.id);
+      if (!o) return;
+      const restock = o.status !== 'Cancelled' && o.status !== 'Delivered';
+      if (!await ask(`Delete order ${o.id} (${o.customer.name}, ${money(o.total)})? This cannot be undone.${restock ? ' Its items go back into stock.' : ''}`, 'Delete order')) return;
+      try { if (BEa()) await BEa().deleteOrder(o.id); } catch (e) { RL.toast(e.message); return; }
+      if (restock) o.items.forEach((it) => { const v = findVariant(it.variantId); if (v) v.stock += it.qty; });
+      S().orders = S().orders.filter((x) => x !== o);
+      RL.save();
+      flashAdmin = `<p class="notice">Order ${esc(o.id)} deleted.</p>`;
+      RL.render();
+    },
     'paylogo-del'(el) { const m = Object.assign({}, S().site.payLogos); delete m[el.dataset.k]; S().site.payLogos = m; RL.save(); RL.render(); },
     reload() { location.reload(); },
     'cust-refresh'() { custCache = null; RL.render(); },

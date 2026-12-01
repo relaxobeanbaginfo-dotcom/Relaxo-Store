@@ -338,6 +338,12 @@
     if (error) throw new Error(errText(error));
   };
 
+  BE.deleteOrder = async (id) => {
+    const { error, count } = await sb.from('orders').delete({ count: 'exact' }).eq('id', id);
+    if (error) throw new Error(errText(error));
+    if (!count) throw new Error('Only the Owner or a Manager can delete orders.');
+    delete BE.orderHash[id];
+  };
   /* ---------- staff: alerts, received payments, customers ---------- */
   BE.alertSettings = async () => {
     const { data, error } = await sb.from('alert_settings').select('data').eq('id', 1).maybeSingle();
