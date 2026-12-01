@@ -1216,3 +1216,4 @@ body.sheet-open { overflow: hidden; }
 .ps-logo { display: inline-grid; place-items: center; background: #FFFFFF; border-radius: 8px; padding: 3px 8px; vertical-align: middle; margin-left: 4px; }
 .ps-logo img { height: 22px; width: auto; }
 .pay-opt-logo { height: 32px; }
+.pay-name { display: inline-flex; align-items: center; gap: 10px; } .pay-cod-text { font-weight: 700; font-size: 0.95rem; }

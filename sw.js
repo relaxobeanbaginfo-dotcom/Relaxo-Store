@@ -1,9 +1,9 @@
 /* Relaxo service worker: always loads the newest version when online,
    and falls back to the saved copy when the visitor is offline.
    Shop data (products, orders, chat) always comes from the server. */
-const CACHE = 'relaxo-v27';
+const CACHE = 'relaxo-v28';
 const SHELL = ['./', 'index.html', 'styles.css', 'supabase-config.js', 'backend.js', 'data.js', 'app.js', 'admin.js',
-  'manifest.json', 'logo.jpg', 'logo-wide.jpg', 'logos/bkash.png', 'logos/nagad.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'manifest.json', 'logo.jpg', 'logo-wide.jpg', 'logos/bkash.png', 'logos/nagad.png', 'logos/cod.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
