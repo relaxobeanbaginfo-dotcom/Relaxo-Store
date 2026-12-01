@@ -17,7 +17,7 @@
   let adminChat = null;
 
   const GROUPS = [
-    ['Store editing', [['editor', 'Easy editor'], ['settings', 'Store settings'], ['categories', 'Categories'], ['products', 'Products']]],
+    ['Store editing', [['products', 'Products'], ['bulk', 'Bulk upload'], ['categories', 'Categories'], ['editor', 'Easy editor'], ['settings', 'Store settings']]],
     ['Sales', [['dashboard', 'Dashboard'], ['orders', 'Orders'], ['payments', 'Payment verification'], ['returns', 'Returns'], ['coupons', 'Coupons'], ['giftcards', 'Gift cards'], ['pos', 'POS']]],
     ['Customers', [['support', 'Live chat'], ['inbox', 'Messages and requests'], ['reviews', 'Reviews and B2B']]],
     ['Advanced', [['import', 'Import and export'], ['po', 'Purchase orders'], ['analytics', 'Analytics'], ['email', 'Email and webhooks'], ['reports', 'Reports'], ['backup', 'Backup'], ['ai', 'AI tools (demo)'], ['staff', 'Staff and integrations'], ['seo', 'SEO and sitemap']]],
@@ -27,7 +27,7 @@
   const PERMS = {
     Owner: ALL,
     Manager: ALL.filter((t) => t !== 'staff' && t !== 'backup'),
-    Inventory: ['dashboard', 'orders', 'products', 'categories', 'import', 'po', 'pos'],
+    Inventory: ['dashboard', 'orders', 'products', 'bulk', 'categories', 'import', 'po', 'pos'],
     Support: ['dashboard', 'orders', 'payments', 'returns', 'reviews', 'support', 'inbox'],
   };
   const COLOR_PRESETS = [['Navy', '#1D2B4F'], ['Sand', '#D9C8A9'], ['Forest', '#3E6B5C'], ['Charcoal', '#3A3D45'], ['Mustard', '#E0A030'], ['Black', '#1A1A1A'], ['Brown', '#7A4E3A'], ['Grey', '#9AA0A6'], ['Red', '#B5462F'], ['Blue', '#2F5DA8'], ['Cream', '#EFE6D2'], ['Orange', '#E57A2E'], ['Purple', '#6B4C9A'], ['Green', '#4F8A3C']]
@@ -88,7 +88,25 @@
 
   const can = (tab) => tab === 'password' ? !!role() : (PERMS[role()] || []).includes(tab);
   const BEa = () => (RL.BE && RL.BE.active ? RL.BE : null);
-  const role = () => sessionStorage.getItem(ROLE_KEY) || '';
+  /* Confirm box drawn by the page (browser pop-ups are blocked inside WhatsApp and Facebook). */
+  function ask(message, okLabel) {
+    return new Promise((resolve) => {
+      const old = document.getElementById('ask'); if (old) old.remove();
+      const box = document.createElement('div');
+      box.id = 'ask'; box.className = 'ask-layer';
+      box.innerHTML = `<div class="ask" role="alertdialog" aria-modal="true" aria-labelledby="ask-msg"><p id="ask-msg"></p><div class="ask-btns"><button type="button" class="btn ghost small" data-k="no">Cancel</button><button type="button" class="btn small danger-fill" data-k="yes"></button></div></div>`;
+      box.querySelector('#ask-msg').textContent = message;
+      box.querySelector('[data-k=yes]').textContent = okLabel || 'Yes, continue';
+      const done = (v) => { box.remove(); document.removeEventListener('keydown', onKey); resolve(v); };
+      const onKey = (e) => { if (e.key === 'Escape') done(false); };
+      box.addEventListener('click', (e) => { const k = e.target.dataset && e.target.dataset.k; if (k) done(k === 'yes'); else if (e.target === box) done(false); });
+      document.addEventListener('keydown', onKey);
+      document.body.appendChild(box);
+      box.querySelector('[data-k=yes]').focus();
+    });
+  }
+  const go = (h) => { if (location.hash === h) RL.render(); else location.hash = h; };
+  const role = () => (RL.BE && RL.BE.active ? (RL.BE.role || '') : (sessionStorage.getItem(ROLE_KEY) || ''));
   const S = () => RL.state;
   const kpi = (label, val) => `<div class="kpi"><span>${esc(label)}</span><strong>${val}</strong></div>`;
   const findVariant = (vid) => {
@@ -486,8 +504,8 @@ Sample refill, refills, 390, 25</textarea></label>
     const mode = (args && args[0]) || '';
     if (mode === 'new') return productForm(null);
     if (mode === 'edit') return productForm(S().products.find((p) => p.id === args[1]));
-    const samples = S().products.filter((p) => /^Sample copy/.test(p.description || '')).length;
-    return `<div class="ahead"><h1>Products</h1><a class="btn" href="#/admin/products/new">+ Add product</a></div>
+    const samples = S().products.filter((p) => /^Sample (copy|bundle)/.test(p.description || '')).length;
+    return `<div class="ahead"><h1>Products</h1><div class="row wrap"><a class="btn ghost" href="#/admin/bulk">Bulk upload</a><a class="btn" href="#/admin/products/new">+ Add product</a></div></div>
       ${samples ? `<p class="notice">${samples} sample products are still in the shop. <button class="btn ghost small danger" data-a="remove-samples">Delete all sample products</button></p>` : ''}
       <div class="pfilter">
         <label class="sr" for="pf-q">Search products</label><input id="pf-q" type="search" placeholder="Search by name" data-a-input="filter-products">
@@ -557,6 +575,167 @@ Sample refill, refills, 390, 25</textarea></label>
     const box = document.getElementById('draft-photos');
     if (!box) return;
     box.innerHTML = draft.images.length ? draft.images.map((src, i) => `<figure><img src="${esc(src)}" alt="Photo ${i + 1}">${i === 0 ? '<span class="main">Main</span>' : `<button type="button" class="link" data-a="draft-first" data-i="${i}">Make main</button>`}<button type="button" class="x" data-a="draft-remove" data-i="${i}" aria-label="Remove photo ${i + 1}">✕</button></figure>`).join('') : '<p class="muted small">No photos yet. The store shows a drawing until you add one.</p>';
+  }
+
+
+  /* ---------- bulk upload ---------- */
+  let bulk = { rows: [], photos: [], fileName: '', busy: false, log: '' };
+  const COLS = [
+    ['name', 'Product name (required)', 'Gummy bean bag XXL, berry'],
+    ['category', 'Category name (required)', 'Bean bags'],
+    ['price', 'Selling price in ৳ (required)', '4490'],
+    ['regular_price', 'Regular price in ৳, to show a discount (optional)', '5290'],
+    ['colours', 'Colours with stock, for example Navy:5, Brown:3 (optional)', 'Navy:5, Brown:3'],
+    ['stock', 'Stock, if there are no colours', ''],
+    ['description', 'Description (optional)', 'XXL size, faux leather, washable cover'],
+    ['best_seller', 'yes to show the HOT tag (optional)', 'yes'],
+    ['photos', 'Photo file names, separated by | (optional)', 'gummy-1.jpg|gummy-2.jpg'],
+  ];
+  function csvParse(text) {
+    const sep = text.indexOf('\t') !== -1 && text.split('\n')[0].indexOf('\t') !== -1 ? '\t' : ',';
+    const rows = []; let row = []; let cur = ''; let q = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+      else if (ch === '"') q = true;
+      else if (ch === sep) { row.push(cur); cur = ''; }
+      else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+      else cur += ch;
+    }
+    if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+    return rows.filter((r) => r.some((c) => String(c).trim() !== ''));
+  }
+  const keyOf = (h) => String(h || '').toLowerCase().trim().replace(/[^a-z]+/g, '_').replace(/^_|_$/g, '')
+    .replace(/^(product_)?name$/, 'name').replace(/^(sale_|selling_)?price.*/, (m) => (/regular|old|compare/.test(m) ? 'regular_price' : 'price'))
+    .replace(/^(regular|old|compare).*/, 'regular_price').replace(/^colou?rs?.*/, 'colours').replace(/^(stock|qty|quantity).*/, 'stock')
+    .replace(/^(best|hot).*/, 'best_seller').replace(/^(photo|image|picture).*/, 'photos').replace(/^desc.*/, 'description').replace(/^cat.*/, 'category');
+  const baseName = (f) => slugify(String(f).toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[-_ ]?\d+$/, ''));
+  function parseColours(txt) {
+    return String(txt || '').split(/[;,|\n]/).map((x) => x.trim()).filter(Boolean).map((x) => {
+      const m = x.match(/^(.*?)[\s:=-]+(\d+)$/);
+      const label = (m ? m[1] : x).trim(); const stock = m ? parseInt(m[2], 10) : 0;
+      const preset = COLOR_PRESETS.find(([n]) => n.toLowerCase() === label.toLowerCase());
+      return { label: preset ? preset[0] : label.replace(/\b\w/g, (c) => c.toUpperCase()), hex: preset ? preset[1] : '#8A8A8A', stock };
+    });
+  }
+  function bulkCheck(table) {
+    if (!table.length) return [];
+    const head = table[0].map(keyOf);
+    if (!head.includes('name') || !head.includes('price')) {
+      return [{ line: 1, errors: ['The first row must be the column titles, with at least "name", "category" and "price". Download the template to start.'] }];
+    }
+    const cats = S().categories;
+    return table.slice(1).map((cells, i) => {
+      const r = {}; head.forEach((h, k) => { r[h] = String(cells[k] == null ? '' : cells[k]).trim(); });
+      const errors = []; const notes = [];
+      const name = r.name;
+      const price = parseInt(String(r.price).replace(/[^\d]/g, ''), 10);
+      const cmp = parseInt(String(r.regular_price || '').replace(/[^\d]/g, ''), 10);
+      if (!name) errors.push('Name is empty.');
+      if (!(price > 0)) errors.push('Price must be a number above 0.');
+      const catText = r.category || '';
+      const cat = cats.find((c) => c.name.toLowerCase() === catText.toLowerCase() || c.slug === slugify(catText));
+      if (!catText) errors.push('Category is empty.');
+      else if (!cat) notes.push(`New category "${catText}" will be created.`);
+      const colours = parseColours(r.colours);
+      const stock = parseInt(r.stock, 10);
+      if (!colours.length && !(stock >= 0)) errors.push('Add colours with stock (Navy:5) or a stock number.');
+      const existing = name ? S().products.find((p) => p.name.toLowerCase() === name.toLowerCase()) : null;
+      if (existing) notes.push('Already in the shop: it will be updated.');
+      return {
+        line: i + 2, name, price, compareAt: cmp > price ? cmp : null, catText, catSlug: cat ? cat.slug : slugify(catText),
+        colours, stock: stock >= 0 ? stock : 0, description: r.description || '', bestSeller: /^(y|yes|true|1|hot)$/i.test(r.best_seller || ''),
+        photoNames: String(r.photos || '').split(/[|,;]/).map((x) => x.trim().toLowerCase()).filter(Boolean), existing, errors, notes,
+      };
+    }).filter((r) => r.name || r.errors.length > 1);
+  }
+  function photosFor(r) {
+    const files = bulk.photos;
+    if (r.photoNames.length) return r.photoNames.map((n) => files.find((f) => f.name.toLowerCase() === n || f.name.toLowerCase().replace(/\.[a-z0-9]+$/, '') === n.replace(/\.[a-z0-9]+$/, ''))).filter(Boolean);
+    const want = slugify(r.name);
+    return files.filter((f) => baseName(f.name) === want).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  }
+  function bulkPreview() {
+    if (!bulk.rows.length) return '<p class="muted">Your products will show here for checking before anything is saved.</p>';
+    const ok = bulk.rows.filter((r) => !r.errors.length);
+    return `<h2>Check your products</h2>
+      <p class="help">${bulk.fileName ? esc(bulk.fileName) + ': ' : ''}${bulk.rows.length} rows · <strong>${ok.length} ready</strong>${bulk.rows.length - ok.length ? ` · <span class="low">${bulk.rows.length - ok.length} need fixing</span> (fix them in your sheet and upload it again, or import the ready ones now)` : ''}</p>
+      <ul class="bulk-list">${bulk.rows.map((r) => { const ph = photosFor(r).length; return `<li class="${r.errors.length ? 'bad' : ''}">
+        <div><strong>${esc(r.name || '(no name)')}</strong><span class="small muted">Row ${r.line} · ${esc(r.catText || '—')} · ${r.price > 0 ? money(r.price) : '—'}${r.compareAt ? ' <s>' + money(r.compareAt) + '</s>' : ''}</span>
+        <span class="small">${r.colours.length ? r.colours.map((c) => `${esc(c.label)} ${c.stock}`).join(', ') : 'Stock ' + r.stock} · ${ph} photo${ph === 1 ? '' : 's'}${r.bestSeller ? ' · HOT' : ''}</span></div>
+        <div class="small">${r.errors.map((e) => `<p class="low">✕ ${esc(e)}</p>`).join('')}${r.notes.map((n) => `<p class="muted">${esc(n)}</p>`).join('')}${!r.errors.length && !r.notes.length ? '<p class="ok">✓ Ready</p>' : ''}</div>
+      </li>`; }).join('')}</ul>`;
+  }
+  function bulkView() {
+    const ready = bulk.rows.filter((r) => !r.errors.length).length;
+    return `<div class="ahead"><h1>Bulk upload</h1><a class="btn ghost small" href="#/admin/products">Back to products</a></div>
+      <p class="help">Add many products at once from Excel, Google Sheets or a CSV file, with their photos. Nothing is saved until you press Import.</p>
+      <section class="acard"><h2>1. Get the template</h2>
+        <p class="help">Open it in Excel or Google Sheets and fill one row per product. Keep the first row (the column titles).</p>
+        <button type="button" class="btn ghost small" data-a="bulk-template">Download the template</button>
+        <details class="more"><summary>What goes in each column</summary><ul class="cols">${COLS.map(([k, d, ex]) => `<li><code>${k}</code> ${esc(d)}${ex ? ` <span class="muted">e.g. ${esc(ex)}</span>` : ''}</li>`).join('')}</ul>
+        <p class="help">Category names must match your categories (${esc(S().categories.map((c) => c.name).join(', '))}). A new name creates a new category.</p></details>
+      </section>
+      <section class="acard"><h2>2. Upload your sheet</h2>
+        <label class="upload">Choose Excel or CSV file<input type="file" accept=".csv,.xlsx,.xls,text/csv" data-a-change="bulk-file" hidden></label>
+        <details class="more"><summary>Or paste rows copied from Excel</summary>
+          <textarea id="bulk-paste" rows="6" placeholder="Copy the cells including the title row, then paste here"></textarea>
+          <button type="button" class="btn ghost small" data-a="bulk-paste">Check pasted rows</button></details>
+      </section>
+      <section class="acard"><h2>3. Add photos (optional)</h2>
+        <p class="help">Choose all the photos at once. Name each file like the product, for example <code>gummy-bean-bag-xxl-berry-1.jpg</code>, <code>-2.jpg</code>…, or list the file names in the <code>photos</code> column.</p>
+        <label class="upload">Choose photos<input type="file" accept="image/*" multiple data-a-change="bulk-photos" hidden></label>
+        <p class="small">${bulk.photos.length ? `${bulk.photos.length} photos chosen.` : 'No photos chosen.'}</p>
+      </section>
+      <section class="acard" id="bulk-preview">${bulkPreview()}</section>
+      <section class="acard"><h2>4. Import</h2>
+        <button type="button" class="btn" data-a="bulk-import" ${ready && !bulk.busy ? '' : 'disabled'}>${bulk.busy ? 'Importing…' : `Import ${ready} product${ready === 1 ? '' : 's'}`}</button>
+        <p class="small" id="bulk-log">${esc(bulk.log)}</p>
+      </section>`;
+  }
+  function loadXlsx() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    return new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+      sc.onload = () => resolve(window.XLSX); sc.onerror = () => reject(new Error('Could not open Excel files right now. Save the sheet as CSV and try again.'));
+      document.head.appendChild(sc);
+    });
+  }
+  async function bulkImport() {
+    const rows = bulk.rows.filter((r) => !r.errors.length);
+    if (!rows.length || bulk.busy) return;
+    bulk.busy = true; RL.render();
+    const log = (t) => { bulk.log = t; const el = document.getElementById('bulk-log'); if (el) el.textContent = t; };
+    let made = 0; let updated = 0; let photoFails = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      log(`Saving ${i + 1} of ${rows.length}: ${r.name}…`);
+      if (!S().categories.some((c) => c.slug === r.catSlug)) S().categories.push({ slug: r.catSlug, name: r.catText, nameBn: '', image: '' });
+      const imgs = [];
+      for (const f of photosFor(r).slice(0, 6)) {
+        try { imgs.push(await RL.storeImage(await resizeImage(f, 900), 'products')); } catch (e) { photoFails++; }
+      }
+      const old = r.existing && S().products.includes(r.existing) ? r.existing : null;
+      const id = old ? old.id : nextProductId();
+      const keep = (label) => { const v = old && old.variants.find((x) => x.label === label); return v ? v.id : `${id}-${slugify(label)}`; };
+      const variants = r.colours.length ? r.colours.map((c) => ({ id: keep(c.label), label: c.label, hex: c.hex, stock: c.stock }))
+        : [{ id: keep('Standard'), label: 'Standard', hex: '#D9C8A9', stock: r.stock }];
+      const data = { name: r.name, category: r.catSlug, price: r.price, compareAt: r.compareAt, bestSeller: r.bestSeller, variants };
+      if (r.description) data.description = r.description;
+      if (old) { Object.assign(old, data); if (imgs.length) old.images = imgs; updated++; }
+      else {
+        let slug = slugify(r.name); let k = 2;
+        while (S().products.some((p) => p.slug === slug)) slug = slugify(r.name) + '-' + k++;
+        S().products.push(Object.assign({ id, slug, rating: 0, reviewCount: 0, tags: [r.catSlug], description: r.description || '', images: imgs }, data));
+        made++;
+      }
+    }
+    RL.save();
+    if (RL.BE && RL.BE.flushNow) { log('Saving to the shop…'); await RL.BE.flushNow(); }
+    bulk = { rows: [], photos: [], fileName: '', busy: false, log: '' };
+    flashAdmin = `<p class="notice">Done: ${made} product${made === 1 ? '' : 's'} added${updated ? `, ${updated} updated` : ''}.${photoFails ? ` ${photoFails} photo${photoFails === 1 ? '' : 's'} could not be uploaded; add them from Edit.` : ''} <a href="#/shop" target="_blank" rel="noopener">See the shop</a></p>`;
+    go('#/admin/products');
   }
 
   /* ---------- live chat inbox ---------- */
@@ -730,7 +909,7 @@ Sample refill, refills, 390, 25</textarea></label>
   }
 
   const VIEWS = {
-    inbox: inboxView, password: passwordView,
+    inbox: inboxView, password: passwordView, bulk: bulkView,
     editor, settings: settingsView, payments: paymentsView, categories: categoriesView,
     dashboard, orders, products, import: importView, coupons, reviews, returns: returnsView, support,
     po: purchasing, pos: posView, giftcards: giftcardsView, analytics, email: emailView, reports: reportsView,
@@ -803,6 +982,18 @@ Sample refill, refills, 390, 25</textarea></label>
   const savedFlash = (what) => { flashAdmin = `<p class="notice">${esc(what)} saved. <a href="#/" target="_blank" rel="noopener">View store</a></p>`; };
   const ACT = {
     async 'admin-logout'() { sessionStorage.removeItem(ROLE_KEY); if (BEa()) await BEa().signOut(); location.hash = '#/admin'; RL.render(); },
+    'bulk-template'() {
+      const head = COLS.map((c) => c[0]).join(',');
+      const ex1 = ['Gummy bean bag XXL, berry', S().categories[0] ? S().categories[0].name : 'Bean bags', '4490', '5290', 'Navy:5, Brown:3', '', 'XXL size, faux leather', 'yes', ''];
+      const ex2 = ['Bean bag refill 5 kg', (S().categories.find((c) => /refill/i.test(c.name)) || S().categories[0] || { name: 'Refills' }).name, '690', '', '', '25', 'EPS beads', '', ''];
+      const q = (v) => (/[",\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v);
+      downloadFile('relaxo-products-template.csv', 'text/csv', '\ufeff' + [head, ex1.map(q).join(','), ex2.map(q).join(',')].join('\n'));
+    },
+    'bulk-paste'() {
+      const t = (document.getElementById('bulk-paste') || {}).value || '';
+      bulk.rows = bulkCheck(csvParse(t)); bulk.fileName = 'Pasted rows'; RL.render();
+    },
+    'bulk-import'() { bulkImport(); },
     'login-mode'(el) { loginMode = el.dataset.m; flashAdmin = ''; RL.render(); },
     async 'inbox-done'(el) {
       const be = BEa(); const id = +el.dataset.id;
@@ -812,14 +1003,14 @@ Sample refill, refills, 390, 25</textarea></label>
       RL.render();
     },
     async 'staff-remove'(el) {
-      if (!confirm(`Remove ${el.dataset.email} from the staff list? They will no longer be able to open the admin.`)) return;
+      if (!await ask(`Remove ${el.dataset.email} from the staff list? They will no longer be able to open the admin.`)) return;
       try { await BEa().removeStaff(el.dataset.email); S().staff = S().staff.filter((x) => x.email !== el.dataset.email); RL.render(); } catch (e) { RL.toast(e.message); }
     },
-    'remove-samples'() {
-      const n = S().products.filter((p) => /^Sample copy/.test(p.description || '')).length;
+    async 'remove-samples'() {
+      const n = S().products.filter((p) => /^Sample (copy|bundle)/.test(p.description || '')).length;
       if (!n) return RL.toast('There are no sample products left.');
-      if (!confirm(`Delete all ${n} sample products? Your own products are kept.`)) return;
-      S().products = S().products.filter((p) => !/^Sample copy/.test(p.description || ''));
+      if (!await ask(`Delete all ${n} sample products? Your own products are kept.`, 'Delete samples')) return;
+      S().products = S().products.filter((p) => !/^Sample (copy|bundle)/.test(p.description || ''));
       RL.save(); flashAdmin = `<p class="notice">${n} sample products deleted.</p>`; RL.render();
     },
     'admin-menu'() { menuOpen = !menuOpen; const side = document.querySelector('.admin'); if (side) side.classList.toggle('menu-open', menuOpen); },
@@ -832,9 +1023,9 @@ Sample refill, refills, 390, 25</textarea></label>
       if (j < 0 || j >= a.length) return;
       [a[i], a[j]] = [a[j], a[i]]; RL.save(); RL.render();
     },
-    'slide-del'(el) {
+    async 'slide-del'(el) {
       if (S().site.slides.length < 2) return;
-      if (!confirm('Delete this poster?')) return;
+      if (!await ask('Delete this poster?', 'Delete')) return;
       S().site.slides.splice(+el.dataset.i, 1); RL.save(); savedFlash('Posters'); RL.render();
     },
     'slide-noimg'(el) { S().site.slides[+el.dataset.i].image = ''; RL.save(); RL.render(); },
@@ -843,20 +1034,20 @@ Sample refill, refills, 390, 25</textarea></label>
       if (i < 0 || j < 0 || j >= a.length) return;
       [a[i], a[j]] = [a[j], a[i]]; RL.save(); RL.render();
     },
-    'cat-del'(el) {
+    async 'cat-del'(el) {
       const slug = el.dataset.slug;
       const c = S().categories.find((x) => x.slug === slug);
       if (!c || S().categories.length < 2) return;
       const sel = document.querySelector(`[data-move-for="${slug}"]`);
       const n = S().products.filter((p) => p.category === slug).length;
-      if (!confirm(n ? `Delete "${c.name}" and move its ${n} products to the chosen category?` : `Delete "${c.name}"?`)) return;
+      if (!await ask(n ? `Delete "${c.name}" and move its ${n} products to the chosen category?` : `Delete "${c.name}"?`)) return;
       if (n && sel) S().products.forEach((p) => { if (p.category === slug) p.category = sel.value; });
       S().categories = S().categories.filter((x) => x.slug !== slug);
       RL.save(); flashAdmin = `<p class="notice">Category "${esc(c.name)}" deleted.</p>`; RL.render();
     },
-    'product-del'(el) {
+    async 'product-del'(el) {
       const p = S().products.find((x) => x.id === el.dataset.id);
-      if (!p || !confirm(`Delete "${p.name}"? This cannot be undone.`)) return;
+      if (!p || !await ask(`Delete "${p.name}"? This cannot be undone.`, 'Delete')) return;
       S().products = S().products.filter((x) => x !== p);
       RL.save(); flashAdmin = `<p class="notice">"${esc(p.name)}" deleted.</p>`; RL.render();
     },
@@ -864,10 +1055,10 @@ Sample refill, refills, 390, 25</textarea></label>
     'draft-first'(el) { const [x] = draft.images.splice(+el.dataset.i, 1); draft.images.unshift(x); drawDraft(); },
     'zone-add'() { ST().zones.push({ zone: 'New area', fee: 0, eta: '' }); RL.save(); RL.render(); },
     'zone-del'(el) { if (ST().zones.length < 2) return; ST().zones.splice(+el.dataset.i, 1); RL.save(); RL.render(); },
-    'policy-redraft'() {
+    async 'policy-redraft'() {
       const f = document.querySelector('form[data-aform="set-returns"]');
       if (f) readReturns(f);
-      if (!confirm('Replace the policy text with a new draft from these settings?')) return;
+      if (!await ask('Replace the policy text with a new draft from these settings?')) return;
       ST().returns.policy = RL.returnPolicyDraft(ST());
       RL.save(); savedFlash('New policy draft'); RL.render();
     },
@@ -881,11 +1072,11 @@ Sample refill, refills, 390, 25</textarea></label>
       RL.queueEmail('order_confirmation', o.customer.email || o.customer.phone, `Payment received for ${o.id}`);
       RL.save(); flashAdmin = `<p class="notice">Payment for ${esc(o.id)} verified. The order is now Confirmed.</p>`; RL.render();
     },
-    'pay-no'(el) {
+    async 'pay-no'(el) {
       const o = S().orders.find((x) => x.id === el.dataset.id);
       if (!o || !o.manualPay) return;
       const r = document.querySelector(`[data-reason="${el.dataset.id}"]`);
-      if (!confirm(`Mark the payment for ${o.id} as not received? The customer will be asked to call you.`)) return;
+      if (!await ask(`Mark the payment for ${o.id} as not received? The customer will be asked to call you.`)) return;
       Object.assign(o.manualPay, { status: 'rejected', by: role(), doneAt: new Date().toISOString(), reason: r ? r.value.trim() : '' });
       o.paymentStatus = 'Payment not found';
       RL.save(); flashAdmin = `<p class="notice">Payment for ${esc(o.id)} marked as not received.</p>`; RL.render();
@@ -969,13 +1160,28 @@ Sample refill, refills, 390, 25</textarea></label>
     backup() {
       downloadFile('relaxo-demo-backup.json', 'application/json', JSON.stringify(S(), null, 2));
     },
-    reset() {
-      if (confirm('Reset all demo data to the sample set? This clears orders and changes in this browser.')) RL.reset();
+    async reset() {
+      if (await ask('Reset all demo data to the sample set? This clears orders and changes in this browser.')) RL.reset();
     },
     'download-sitemap'() { downloadFile('sitemap.xml', 'application/xml', lastSitemap); },
   };
 
   const CHANGE = {
+    async 'bulk-file'(el) {
+      const file = el.files && el.files[0]; if (!file) return;
+      try {
+        let table;
+        if (/\.xlsx?$/i.test(file.name)) {
+          const X = await loadXlsx();
+          const wb = X.read(await file.arrayBuffer(), { type: 'array' });
+          table = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
+        } else table = csvParse((await file.text()).replace(/^\ufeff/, ''));
+        bulk.rows = bulkCheck(table); bulk.fileName = file.name;
+        if (!bulk.rows.length) flashAdmin = '<p class="notice bad">No product rows found in that file.</p>';
+      } catch (e) { flashAdmin = `<p class="notice bad">${esc(e.message || 'That file could not be read.')}</p>`; }
+      el.value = ''; RL.render();
+    },
+    'bulk-photos'(el) { bulk.photos = bulk.photos.concat([...(el.files || [])]); el.value = ''; RL.render(); },
     'slide-image'(el) {
       const file = el.files && el.files[0];
       if (!file) return;
@@ -1040,7 +1246,7 @@ Sample refill, refills, 390, 25</textarea></label>
           RL.render();
           return;
         }
-        if (confirm('Replace all demo data with this backup?')) RL.replaceState(s);
+        ask('Replace all demo data with this backup?').then((ok) => { if (ok) RL.replaceState(s); });
       };
       r.readAsText(file);
     },
@@ -1148,8 +1354,7 @@ Sample refill, refills, 390, 25</textarea></label>
       if (!RL.save()) return;
       draft = { key: null, images: [] };
       flashAdmin = `<p class="notice">"${esc(name)}" saved. <a href="#/product/${esc(old ? old.slug : S().products[S().products.length - 1].slug)}" target="_blank" rel="noopener">See it on the store</a></p>`;
-      location.hash = '#/admin/products';
-      RL.render();
+      go('#/admin/products');
     },
     async 'admin-login'(f) {
       const be = BEa();
@@ -1178,8 +1383,7 @@ Sample refill, refills, 390, 25</textarea></label>
         if (!r) { await be.signOut(); throw new Error('This email is not on the staff list. Ask the owner to add it.'); }
         sessionStorage.setItem(ROLE_KEY, r);
         flashAdmin = `<p class="notice">Welcome. You are signed in as ${esc(r)}.</p>`;
-        location.hash = '#/admin';
-        RL.render();
+        go('#/admin/dashboard');
       } catch (e) {
         flashAdmin = `<p class="notice bad">${esc(e.message)}</p>`;
         RL.render();
@@ -1188,7 +1392,7 @@ Sample refill, refills, 390, 25</textarea></label>
     async 'set-password'(f) {
       const pw = String(new FormData(f).get('password') || '');
       if (pw.length < 8) { flashAdmin = '<p class="notice bad">Use at least 8 characters.</p>'; return RL.render(); }
-      try { await BEa().updatePassword(pw); flashAdmin = '<p class="notice">Password changed.</p>'; location.hash = '#/admin'; } catch (e) { flashAdmin = `<p class="notice bad">${esc(e.message)}</p>`; }
+      try { await BEa().updatePassword(pw); flashAdmin = '<p class="notice">Password changed.</p>'; return go('#/admin/dashboard'); } catch (e) { flashAdmin = `<p class="notice bad">${esc(e.message)}</p>`; }
       RL.render();
     },
     'add-product'(f) {
@@ -1383,7 +1587,10 @@ Sample refill, refills, 390, 25</textarea></label>
     const label = (k, l) => (k === 'support' && unread ? `${l} <b class="ubadge">${unread}</b>` : k === 'payments' && pend ? `${l} <b class="ubadge">${pend}</b>` : l);
     const nav = GROUPS.map(([g, items]) => {
       const mine = items.filter(([k]) => can(k));
-      return mine.length ? `<h3>${g}</h3>${mine.map(([k, l]) => `<a href="#/admin/${k}" ${k === tab ? 'aria-current="page"' : ''}>${label(k, l)}</a>`).join('')}` : '';
+      if (!mine.length) return '';
+      const links = mine.map(([k, l]) => `<a href="#/admin/${k}" ${k === tab ? 'aria-current="page"' : ''}>${label(k, l)}</a>`).join('');
+      if (g === 'Advanced') return `<details class="more-nav" ${mine.some(([k]) => k === tab) ? 'open' : ''}><summary>More tools</summary>${links}</details>`;
+      return `<h3>${g}</h3>${links}`;
     }).join('');
     const known = VIEWS[tab];
     const body = !known ? '<p class="notice bad">That admin page does not exist.</p>'
@@ -1400,7 +1607,8 @@ Sample refill, refills, 390, 25</textarea></label>
         <a class="view-store" href="#/">View store</a>
       </header>
       <aside class="admin-side">
-        <p class="admin-role">${BEa() && BEa().email ? esc(BEa().email) + '<br>' : ''}Signed in as ${esc(role())} · ${BEa() ? '<a href="#/admin/password">Change password</a> · ' : ''}<button class="link" data-a="admin-logout">Sign out</button></p>
+        <div class="admin-who"><span class="avatar" aria-hidden="true">${esc((BEa() && BEa().email ? BEa().email : role())[0].toUpperCase())}</span><div><strong>${esc(role())}</strong><span title="${esc(BEa() && BEa().email ? BEa().email : '')}">${esc(BEa() && BEa().email ? BEa().email : 'Demo mode')}</span></div></div>
+        <p class="admin-links">${BEa() ? '<a href="#/admin/password">Change password</a>' : ''}<button class="link" data-a="admin-logout">Sign out</button></p>
         <nav aria-label="Admin">${nav}</nav>
       </aside>
       <div class="admin-scrim" data-a="admin-menu"></div>

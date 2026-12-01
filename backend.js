@@ -218,7 +218,8 @@
   };
   BE.signUp = async (email, password) => {
     const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + '/?admin=1' } });
-    if (error) throw new Error(errText(error));
+    if (error) throw new Error(/registered/i.test(errText(error)) ? 'This email already has a password. Use Sign in, or Forgot password.' : errText(error));
+    if (data && data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) throw new Error('This email already has a password. Use Sign in, or Forgot password.');
     return !!(data && data.session);
   };
   BE.resetPassword = async (email) => {
