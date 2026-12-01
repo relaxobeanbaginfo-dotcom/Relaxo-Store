@@ -119,7 +119,7 @@
     });
   }
   const go = (h) => { if (location.hash === h) RL.render(); else location.hash = h; };
-  const role = () => (RL.BE && RL.BE.active ? (RL.BE.role || '') : (sessionStorage.getItem(ROLE_KEY) || ''));
+  const role = () => (RL.BE && RL.BE.active ? (RL.BE.role || '') : RL.BE && RL.BE.offline ? '' : (sessionStorage.getItem(ROLE_KEY) || ''));
   const S = () => RL.state;
   const kpi = (label, val) => `<div class="kpi"><span>${esc(label)}</span><strong>${val}</strong></div>`;
   const findVariant = (vid) => {
@@ -158,6 +158,8 @@
         <p class="small">${loginMode !== 'in' ? '<button class="link" data-a="login-mode" data-m="in">Back to sign in</button>' : '<button class="link" data-a="login-mode" data-m="up">First time? Create your password</button> · <button class="link" data-a="login-mode" data-m="reset">Forgot password?</button>'}</p>
         <p><a href="#/">Back to the store</a></p></section>`;
     }
+    if (RL.BE && RL.BE.offline) return `<section class="admin-login"><img src="logo-wide.jpg" alt="Relaxo Bean Bag" class="login-logo"><h1>Cannot reach the server</h1>
+      <p class="muted">Check your internet connection, then try again.</p><button class="btn" data-a="reload">Try again</button><p><a href="#/">Back to the store</a></p></section>`;
     return `<section class="admin-login"><h1>Staff admin (demo)</h1>
       <p class="muted">Pick a demo role. Each role sees only its own tabs. No password is checked in this demo.</p>
       <form class="stack" data-aform="admin-login">
@@ -1097,6 +1099,7 @@ Sample refill, refills, 390, 25</textarea></label>
 
   const savedFlash = (what) => { flashAdmin = `<p class="notice">${esc(what)} saved. <a href="#/" target="_blank" rel="noopener">View store</a></p>`; };
   const ACT = {
+    reload() { location.reload(); },
     'cust-refresh'() { custCache = null; RL.render(); },
     'alerts-refresh'() { alertCache = null; RL.render(); },
     async 'alerts-test'() { try { RL.toast(await BEa().alertTest()); setTimeout(() => { alertCache = null; RL.render(); }, 4000); } catch (e) { RL.toast(e.message); } },

@@ -7,10 +7,12 @@
 (function () {
   const cfg = window.RELAXO_SUPABASE;
   const lib = window.supabase;
+  // The browser-only demo runs only from a local file or on this computer (localhost), never on the real site.
+  const local = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
   let demoFlag = false;
-  try { demoFlag = /[?&]demo\b/.test(location.search) || localStorage.getItem('relaxo-demo') === '1'; } catch (e) { /* ignore */ }
+  try { demoFlag = local && (/[?&]demo\b/.test(location.search) || localStorage.getItem('relaxo-demo') === '1'); } catch (e) { /* ignore */ }
   const active = !!(cfg && lib && lib.createClient && location.protocol !== 'file:' && !demoFlag);
-  if (!active) { window.RELAXO_BE = { active: false }; return; }
+  if (!active) { window.RELAXO_BE = { active: false, offline: !local }; return; }
 
   const sb = lib.createClient(cfg.url, cfg.publishableKey, { auth: { persistSession: true, autoRefreshToken: true } });
 
@@ -283,7 +285,7 @@
   };
   BE.signUp = async (email, password) => {
     const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + '/?admin=1' } });
-    if (error) throw new Error(/registered/i.test(errText(error)) ? 'This email already has a password. Use Sign in, or Forgot password.' : errText(error));
+    if (error) throw new Error(/registered/i.test(errText(error)) ? 'This email already has a password. Use Sign in, or Forgot password.' : /staff list|database error/i.test(errText(error)) ? 'This email is not on the staff list. Ask the owner to add it first.' : errText(error));
     if (data && data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) throw new Error('This email already has a password. Use Sign in, or Forgot password.');
     return !!(data && data.session);
   };

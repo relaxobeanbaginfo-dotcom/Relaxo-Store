@@ -303,6 +303,7 @@
     if (MANUAL[o.payment] && !pay) return openPaySheet(f, o.payment, t.total, phone);
 
     if (BE && BE.hasPublic) return placeOrderServer(f, { o, lines, t, name, phone, email, address, manual, password });
+    if ((window.RELAXO_BE && window.RELAXO_BE.offline) || (BE && !BE.hasPublic)) { if (pay) closePaySheet(); if (box) { box.innerHTML = '<p>We cannot reach our server right now. Check your internet and refresh the page, then try again.</p>'; box.focus(); } return; }
 
     lines.forEach((x) => { x.v.stock -= x.l.qty; });
     if (t.gc) t.gc.balance -= t.giftUsed;
