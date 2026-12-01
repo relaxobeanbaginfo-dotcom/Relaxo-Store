@@ -545,8 +545,7 @@
     const tabList = tab === 'popular' ? [...state.products].sort((a, b) => (b.reviewCount || 0) - (a.reviewCount || 0)).slice(0, 8) : [...state.products].reverse().slice(0, 8);
     const reviews = state.reviews.filter((r) => r.status === 'approved').slice(0, 6);
     const catTiles = [
-      ...state.categories.filter((c) => c.slug !== 'bean-bags' || c.image).map((c) => ({ c, name: c.name, link: `#/shop?cat=${c.slug}`, kind: { covers: 'cover', refills: 'refill', accessories: 'accessory', bundles: 'bundle' }[c.slug] || 'classic', hex: { covers: '#2C3E6B', refills: '#F2A93B', accessories: '#B5462F', bundles: '#3E6B5C' }[c.slug] || '#1D2B4F' })),
-      ...(state.categories.some((c) => c.slug === 'bean-bags' && !c.image) ? [['Classic', 'classic', '#2C3E6B'], ['Reading', 'reading', '#3E6B5C'], ['Gaming', 'gaming', '#3A3D45'], ['Kids', 'kids', '#E0A030'], ['Lounge', 'lounge', '#7A4E3A'], ['Office', 'office', '#6B7A8F']].map(([n, k, h]) => ({ c: { name: `${n} bean bags` }, name: `${n} bean bags`, link: `#/shop?tag=${k}`, kind: k, hex: h })) : []),
+      ...state.categories.map((c) => ({ c, name: c.name, link: `#/shop?cat=${c.slug}`, kind: { covers: 'cover', refills: 'refill', accessories: 'accessory', bundles: 'bundle' }[c.slug] || 'classic', hex: { covers: '#2C3E6B', refills: '#F2A93B', accessories: '#B5462F', bundles: '#3E6B5C' }[c.slug] || '#1D2B4F' })),
     ];
     const SLIDES = state.site.slides.length ? state.site.slides : DEFAULT_SLIDES;
     const show = state.site.show;
