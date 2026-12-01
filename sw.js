@@ -1,7 +1,7 @@
 /* Relaxo service worker: always loads the newest version when online,
    and falls back to the saved copy when the visitor is offline.
    Shop data (products, orders, chat) always comes from the server. */
-const CACHE = 'relaxo-v21';
+const CACHE = 'relaxo-v22';
 const SHELL = ['./', 'index.html', 'styles.css', 'supabase-config.js', 'backend.js', 'data.js', 'app.js', 'admin.js',
   'manifest.json', 'logo.jpg', 'logo-wide.jpg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
@@ -16,7 +16,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return; // database, fonts and libraries go straight to the network
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' })  // always ask the server whether the file changed
       .then((res) => {
         if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
         return res;
