@@ -398,14 +398,6 @@ Sample refill, refills, 390, 25</textarea></label>
     return `<div class="ahead"><h1>Easy editor</h1><a class="btn ghost small" href="#/" target="_blank" rel="noopener">View store</a></div>
       <p class="help">Change what customers see. Each box has its own Save button. Changes show on the store straight away.</p>
 
-      <section class="acard"><h2>Top offer bar</h2>
-        <form class="stack" data-aform="site-offer">
-          <label>Offer text <input name="offer" value="${esc(st.offer)}" placeholder="For example: Free delivery inside Dhaka"></label>
-          <label>Second line (computer screens only) <input name="note" value="${esc(st.note)}"></label>
-          <p class="help">Leave both empty to hide the bar.</p>
-          <button class="btn small">Save offer bar</button>
-        </form>
-      </section>
 
       <section class="acard"><h2>Homepage posters</h2>
         <p class="help">These change by themselves every few seconds. Add a photo to show it instead of the drawing. Best size: wide photo, about 1600 × 700.</p>
@@ -1260,8 +1252,6 @@ Sample refill, refills, 390, 25</textarea></label>
       ST().freeOver = Math.round(num(fd.get('freeOver'), 0)); ST().codFee = Math.round(num(fd.get('codFee'), 0)); ST().pickup = fd.has('pickup');
       const wasFree = !!ST().freeAll; ST().freeAll = fd.has('freeAll');
       const site = RL.state ? RL.state.site : null;
-      if (site && ST().freeAll && !wasFree && (!site.offer || /sample|free delivery/i.test(site.offer))) site.offer = 'সারা দেশে ফ্রি ডেলিভারি | Free delivery all over Bangladesh';
-      if (site && !ST().freeAll && wasFree && /all over Bangladesh/.test(site.offer || '')) site.offer = '';
       RL.save(); savedFlash('Delivery charges'); RL.render();
     },
     'set-pay'(f) {

@@ -416,11 +416,10 @@
   function header() {
     const count = state.cart.reduce((a, l) => a + l.qty, 0);
     const cats = state.categories;
-    return `${state.site.offer || state.site.note ? `<div class="utility">${state.site.offer ? `<span>${esc(state.site.offer)}</span>` : ''}${state.site.note ? `<span class="hide-sm">${esc(state.site.note)}</span>` : ''}</div>` : ''}
-    <header class="head">
+    return `<header class="head">
       <div class="head-row">
         <button class="icon-btn menu-btn" type="button" data-action="menu" aria-expanded="false" aria-controls="menu"><span class="bars" aria-hidden="true"></span><span>Menu</span></button>
-        <a class="brand" href="#/" aria-label="Relaxo home"><img src="logo.jpg" alt="Relaxo"></a>
+        <a class="brand" href="#/" aria-label="Relaxo Bean Bag home"><img src="logo-wide.jpg" alt="Relaxo Bean Bag" width="480" height="377"></a>
         <form class="search" data-form="header-search" role="search">
           <label class="sr" for="q-head">Search products</label>
           <input id="q-head" name="q" type="search" placeholder="Search for products">
@@ -464,14 +463,38 @@
 
   function footer() {
     const st = state.site;
+    const tel = (st.phone || '').replace(/[^0-9+]/g, '');
+    const wa = (st.whatsapp || '').replace(/[^0-9]/g, '');
+    const fi = {
+      pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="9.5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+      phone: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3.5h3l1.6 4.2-2 1.4a11 11 0 0 0 5.7 5.7l1.4-2 4.2 1.6v3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+      mail: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m4 7 8 6 8-6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+    };
     return `<div class="foot">
-      <div class="foot-brand"><img src="logo.jpg" alt="Relaxo" class="foot-logo"><p>${esc(st.about)}</p></div>
-      <div><h2>Contact us</h2>${st.address ? `<p>${esc(st.address)}</p>` : ''}${st.phone ? `<p><a href="tel:${esc(st.phone.replace(/[^0-9+]/g, ''))}">${esc(st.phone)}</a></p>` : ''}${st.email ? `<p><a href="mailto:${esc(st.email)}">${esc(st.email)}</a></p>` : ''}
-        ${st.facebook ? `<a href="${esc(st.facebook)}" rel="noopener" target="_blank">Facebook</a>` : ''}${st.whatsapp ? `<a href="https://wa.me/${esc(st.whatsapp.replace(/[^0-9]/g, ''))}" rel="noopener" target="_blank">WhatsApp</a>` : ''}</div>
-      <div><h2>Menu</h2><a href="#/">Home</a><a href="#/shop">Shop</a><a href="#/bundles">Bundles</a><a href="#/contact">Contact us</a></div>
-      <div><h2>Important links</h2><a href="#/track">Track order</a><a href="#/policy/shipping">Shipping and delivery</a><a href="#/policy/privacy">Privacy policy</a><a href="#/policy/returns">Refund and returns policy</a><a href="#/policy/terms">Terms and conditions</a><a href="#/admin">Staff login</a></div>
+      <div class="foot-brand">
+        <img src="logo-wide.jpg" alt="Relaxo Bean Bag" class="foot-logo" width="480" height="377" loading="lazy">
+        <p>${esc(st.about)}</p>
+        <div class="foot-social">
+          ${st.facebook ? `<a href="${esc(st.facebook)}" rel="noopener" target="_blank">Facebook</a>` : ''}
+          ${wa ? `<a href="https://wa.me/${esc(wa)}" rel="noopener" target="_blank">WhatsApp</a>` : ''}
+        </div>
+      </div>
+      <div class="foot-contact">
+        <h2>Contact us</h2>
+        ${st.address ? `<p>${fi.pin}<span>${esc(st.address)}</span></p>` : ''}
+        ${st.phone ? `<p>${fi.phone}<a href="tel:${esc(tel)}">${esc(st.phone)}</a></p>` : ''}
+        ${st.email ? `<p>${fi.mail}<a href="mailto:${esc(st.email)}">${esc(st.email)}</a></p>` : ''}
+      </div>
+      <nav class="foot-links" aria-label="Shop">
+        <h2>Shop</h2>
+        <a href="#/shop">All products</a><a href="#/bundles">Bundles</a>${ST().gift.on ? '<a href="#/gift-cards">Gift cards</a>' : ''}<a href="#/contact">Contact us</a>
+      </nav>
+      <nav class="foot-links" aria-label="Help">
+        <h2>Help</h2>
+        <a href="#/track">Track order</a><a href="#/policy/shipping">Shipping</a><a href="#/policy/returns">Returns</a><a href="#/policy/privacy">Privacy</a><a href="#/policy/terms">Terms</a>
+      </nav>
     </div>
-    <p class="copy">© ${new Date().getFullYear()} ${esc(ST().businessName || 'Relaxo Bean Bag')}. All rights reserved.</p>`;
+    <div class="copy"><span>© ${new Date().getFullYear()} ${esc(ST().businessName || 'Relaxo Bean Bag')}</span><a href="#/admin">Staff login</a></div>`;
   }
 
   const photo = (src, alt) => `<img class="photo" src="${esc(src)}" alt="${esc(alt)}" loading="lazy">`;
@@ -538,6 +561,36 @@
     });
   }
 
+  let stripRaf = 0;
+  function startStrip() {
+    cancelAnimationFrame(stripRaf);
+    const box = document.querySelector('.marquee');
+    if (!box) return;
+    const track = box.querySelector('.marquee-track');
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let pauseUntil = 0, last = 0, pos = box.scrollLeft;
+    const hold = (ms) => { pauseUntil = performance.now() + ms; };
+    ['pointerdown', 'touchstart', 'wheel'].forEach((ev) => box.addEventListener(ev, () => hold(4000), { passive: true }));
+    box.addEventListener('scroll', () => { if (performance.now() < pauseUntil) pos = box.scrollLeft; }, { passive: true });
+    box.addEventListener('mouseenter', () => hold(1e9));
+    box.addEventListener('mouseleave', () => hold(800));
+    const step = (t) => {
+      if (!document.body.contains(box)) return;
+      const half = track.scrollWidth / 2;
+      if (half > box.clientWidth) {
+        if (box.scrollLeft >= half) { box.scrollLeft -= half; pos = box.scrollLeft; }
+        if (!reduce && t > pauseUntil && !document.hidden) {
+          pos += Math.min(64, t - (last || t)) * 0.035;
+          if (pos >= half) pos -= half;
+          box.scrollLeft = pos;
+        }
+      }
+      last = t;
+      stripRaf = requestAnimationFrame(step);
+    };
+    stripRaf = requestAnimationFrame(step);
+  }
+
   function home() {
     setMeta('Relaxo Bean Bag', 'Bean bags, covers, refills and bundles, delivered across Bangladesh.');
     const tab = hashParams().get('tab') || 'new';
@@ -566,7 +619,7 @@
 
     ${show.categories && catTiles.length ? `<section class="cat-strip" aria-label="Shop by category">
       <div class="sec-head"><h2>Shop by category</h2><a href="#/shop">View all</a></div>
-      <div class="marquee"><div class="marquee-track">${[0, 1].map((dup) => catTiles.map((c) => `<a href="${c.link}"${dup ? ' aria-hidden="true" tabindex="-1"' : ''}><span class="cat-img">${catPic(c.c, c.kind, c.hex)}</span><strong>${esc(c.name)}</strong></a>`).join('')).join('')}</div></div>
+      <div class="marquee" tabindex="-1"><div class="marquee-track">${[0, 1].map((dup) => catTiles.map((c) => `<a href="${c.link}"${dup ? ' aria-hidden="true" tabindex="-1"' : ''}><span class="cat-img">${catPic(c.c, c.kind, c.hex)}</span><strong>${esc(c.name)}</strong></a>`).join('')).join('')}</div></div>
     </section>` : ''}
 
     ${show.best && best.length ? `<section class="section">
@@ -1099,6 +1152,7 @@
       bag.innerHTML = `<a href="#/shop"${on('#/shop')}>${ICON.shop}<span>Shop</span></a><a href="#/wishlist"${on('#/wishlist')}>${ICON.heart}<span>Saved</span></a><a href="#/cart"${on('#/cart')}>${ICON.bag}<b>${n}</b><span>Cart</span></a><a href="#/account"${on('#/account')}>${ICON.user}<span>Account</span></a>`;
     }
     startSlider();
+    startStrip();
     renderChat();
   }
 
