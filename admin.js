@@ -17,18 +17,31 @@
   let adminChat = null;
 
   const GROUPS = [
-    ['Store editing', [['products', 'Products'], ['bulk', 'Bulk upload'], ['categories', 'Categories'], ['editor', 'Easy editor'], ['settings', 'Store settings']]],
-    ['Sales', [['dashboard', 'Dashboard'], ['orders', 'Orders'], ['payments', 'Payment verification'], ['returns', 'Returns'], ['coupons', 'Coupons'], ['giftcards', 'Gift cards'], ['pos', 'POS']]],
-    ['Customers', [['support', 'Live chat'], ['inbox', 'Messages and requests'], ['reviews', 'Reviews and B2B']]],
+    ['Orders and payments', [['dashboard', 'Home'], ['orders', 'Orders'], ['payments', 'Payment verification'], ['returns', 'Returns'], ['pos', 'Shop counter (POS)']]],
+    ['Products', [['products', 'Products'], ['bulk', 'Bulk upload'], ['categories', 'Categories'], ['coupons', 'Coupons'], ['giftcards', 'Gift cards']]],
+    ['Customers', [['customers', 'Customers'], ['support', 'Live chat'], ['inbox', 'Messages and requests'], ['reviews', 'Reviews and business']]],
+    ['Website and setup', [['editor', 'Easy editor'], ['settings', 'Store settings'], ['alerts', 'Alerts and auto payments']]],
     ['Advanced', [['import', 'Import and export'], ['po', 'Purchase orders'], ['analytics', 'Analytics'], ['email', 'Email and webhooks'], ['reports', 'Reports'], ['backup', 'Backup'], ['ai', 'AI tools (demo)'], ['staff', 'Staff and integrations'], ['seo', 'SEO and sitemap']]],
   ];
+  const DESC = {
+    orders: 'Confirm, pack and ship', payments: 'Check bKash, Nagad, Rocket', returns: 'Return and exchange requests', pos: 'Sell in the shop',
+    products: 'Add or edit a product', bulk: 'Many products at once', categories: 'Add, rename, reorder', coupons: 'Discount codes', giftcards: 'Gift card codes',
+    customers: 'Accounts and passwords', support: 'Reply to customers', inbox: 'Contact, business, gift requests', reviews: 'Approve reviews',
+    editor: 'Posters, sections, contact details', settings: 'Delivery, payments, returns', alerts: 'WhatsApp, email, auto payment check',
+  };
+  const GICON = {
+    'Orders and payments': '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 12H6L5 8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8V6a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+    Products: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3Z M3 7.5 12 12l9-4.5M12 12v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+    Customers: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.8 3 2.6 3.5 5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    'Website and setup': '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  };
   const TABS = GROUPS.flatMap((g) => g[1]);
   const ALL = TABS.map((t) => t[0]);
   const PERMS = {
     Owner: ALL,
     Manager: ALL.filter((t) => t !== 'staff' && t !== 'backup'),
     Inventory: ['dashboard', 'orders', 'products', 'bulk', 'categories', 'import', 'po', 'pos'],
-    Support: ['dashboard', 'orders', 'payments', 'returns', 'reviews', 'support', 'inbox'],
+    Support: ['dashboard', 'orders', 'payments', 'returns', 'reviews', 'support', 'inbox', 'customers'],
   };
   const COLOR_PRESETS = [['Navy', '#1D2B4F'], ['Sand', '#D9C8A9'], ['Forest', '#3E6B5C'], ['Charcoal', '#3A3D45'], ['Mustard', '#E0A030'], ['Black', '#1A1A1A'], ['Brown', '#7A4E3A'], ['Grey', '#9AA0A6'], ['Red', '#B5462F'], ['Blue', '#2F5DA8'], ['Cream', '#EFE6D2'], ['Orange', '#E57A2E'], ['Purple', '#6B4C9A'], ['Green', '#4F8A3C']]
     .map(([n, h]) => [n, (RD.COLOR_HEX && RD.COLOR_HEX[n]) || h]);
@@ -174,15 +187,43 @@
     S().orders.forEach((o) => o.items.forEach((it) => { top[it.name] = (top[it.name] || 0) + it.qty; }));
     const topList = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 5);
     const jobs = [['payments', 'Verify payments', pendingPays().length ? pendingPays().length + ' waiting' : 'bKash, Nagad, Rocket'], ['products/new', 'Add a new product', 'Photos, price and stock'], ['support', 'Reply to customers', totalUnread() ? totalUnread() + ' new message(s)' : 'Live chat inbox'], ['editor', 'Change homepage posters', 'Pictures, titles and offers'], ['orders', 'Update an order', 'Confirm, pack, ship'], ['categories', 'Edit categories', 'Add, rename, reorder'], ['products', 'Change a price or stock', 'Find a product and edit it']].filter(([k]) => can(k.split('/')[0]));
-    return `<h1>Dashboard</h1>
-      ${jobs.length ? `<section class="acard"><h2>What do you want to do?</h2><div class="jobs">${jobs.map(([k, t, d]) => `<a href="#/admin/${k}"><strong>${t}</strong><span>${d}</span></a>`).join('')}</div></section>` : ''}
+    const today = new Date().toISOString().slice(0, 10);
+    const todays = S().orders.filter((o) => o.createdAt === today && o.status !== 'Cancelled');
+    const newOnes = S().orders.filter((o) => o.status === 'Placed').length;
+    const now = [
+      ['orders', 'New orders', newOnes, newOnes ? 'Waiting to be confirmed' : 'All confirmed'],
+      ['payments', 'Payments to check', pendingPays().length, 'bKash, Nagad, Rocket'],
+      ['support', 'Unread chats', totalUnread(), 'Live chat'],
+      ['products', 'Low stock', low.length, '5 or fewer left'],
+    ].filter(([k]) => can(k));
+    const who = (BEa() && BEa().email) || role();
+    void jobs;
+    return `<div class="home-head"><h1>Home</h1><p class="muted">Today: ${todays.length} order${todays.length === 1 ? '' : 's'}, ${money(todays.reduce((a, o) => a + o.total, 0))}</p></div>
+      <div class="now-tiles">${now.map(([k, t, n, d]) => `<a href="#/admin/${k}" class="${n ? 'hot' : ''}"><span>${t}</span><strong>${n}</strong><small>${d}</small></a>`).join('')}</div>
+      ${GROUPS.filter(([g]) => g !== 'Advanced').map(([g, items]) => { const mine = items.filter(([k]) => k !== 'dashboard' && can(k)); return mine.length ? `<section class="ablock"><h2><span class="gi">${GICON[g] || ''}</span>${g}</h2><div class="atiles">${mine.map(([k, l]) => `<a href="#/admin/${k}"><strong>${l}</strong><span>${DESC[k] || ''}</span></a>`).join('')}</div></section>` : ''; }).join('')}
+      <details class="ablock sales"><summary><h2>Sales summary</h2></summary>
       <div class="kpis">${kpi('Orders (excl. cancelled)', orders.length)}${kpi('Revenue', money(revenue))}${kpi('Average order', money(aov))}${kpi('Pending reviews', pendingRev)}${kpi('Low-stock options', low.length)}${kpi('Chat customers', chatSessions)}</div>
       <h2>Revenue by day (last ${days.length} days)</h2>
       <svg class="chart" viewBox="0 0 ${days.length * 34 + 20} 190" role="img" aria-label="Revenue by day">${bars}</svg>
       <div class="two">
         <div><h2>Top products (units)</h2>${topList.length ? '<ol>' + topList.map(([n, q]) => `<li>${esc(n)}: ${q}</li>`).join('') + '</ol>' : '<p class="muted">No sales yet.</p>'}</div>
-        <div><h2>Low stock (5 or fewer)</h2>${low.length ? '<ul>' + low.slice(0, 8).map(({ p, v }) => `<li>${esc(p.name)} (${esc(v.label)}): ${v.stock}</li>`).join('') + '</ul>' : '<p class="muted">Nothing at 5 or fewer.</p>'}</div>
-      </div>`;
+        <div><h2>Low stock (5 or fewer)</h2>${low.length ? '<ul>' + low.slice(0, 8).map(({ p, v }) => `<li>${esc(p.name)}${v.label === 'Standard' ? '' : ' (' + esc(v.label) + ')'}: ${v.stock}</li>`).join('') + '</ul>' : '<p class="muted">Nothing at 5 or fewer.</p>'}</div>
+      </div></details>`;
+  }
+
+  const waNum = (ph) => { const d = String(ph || '').replace(/[^0-9]/g, '').slice(-10); return d.length === 10 ? '880' + d : ''; };
+  function waTemplates(o) {
+    const name = (o.customer && o.customer.name) || '';
+    const items = (o.items || []).map((it) => `${it.name} x ${it.qty}`).join(', ');
+    const shop = ST().businessName || 'Relaxo Bean Bag';
+    const site = location.origin;
+    return [
+      ['Order confirmed', `Hi ${name}, thank you for ordering from ${shop}! Your order ${o.id} (${items}) for ${money(o.total)} is confirmed. We will let you know when it is on the way.`],
+      ['Payment received', `Hi ${name}, we have received your payment for order ${o.id}. Thank you! We are preparing your order now.`],
+      ['On the way', `Hi ${name}, your order ${o.id} is on the way${o.courier && o.courier.tracking ? ` with ${o.courier.name || 'our courier'} (tracking code ${o.courier.tracking})` : ''}. Please keep your phone on so the rider can reach you.`],
+      ['Delivered, thank you', `Hi ${name}, we hope you enjoy your new bean bag! If anything is not right, just reply here. You can see your orders at ${site}/#/account`],
+      ['Write my own', `Hi ${name}, about your order ${o.id}: `],
+    ];
   }
 
   function orders() {
@@ -193,11 +234,12 @@
         <p class="small">${esc(o.customer.name)} · <a href="tel:${esc(o.customer.phone)}">${esc(o.customer.phone)}</a></p>
         <p class="small muted">${esc(o.createdAt)} · ${esc(o.channel)} · ${esc(o.payment)} (${esc(o.paymentStatus)})</p>
         <p class="small muted">${o.items.map((it) => `${esc(it.name)} (${esc(it.label)}) × ${it.qty}`).join(', ')}</p>
-        ${o.manualPay ? `<p class="small ${o.manualPay.status === 'pending' ? 'low' : ''}">${esc(o.manualPay.method)} TrxID ${esc(o.manualPay.trxId)}: ${o.manualPay.status === 'pending' ? '<a href="#/admin/payments">waiting for verification</a>' : esc(o.manualPay.status)}</p>` : ''}
+        ${o.manualPay ? `<p class="small ${o.manualPay.status === 'pending' ? 'low' : ''}">${esc(o.manualPay.method)} TrxID ${esc(o.manualPay.trxId)}: ${o.manualPay.status === 'pending' ? '<a href="#/admin/payments">waiting for verification</a>' : o.manualPay.by === 'Automatic (SMS)' ? '<span class="auto-ok">Paid, checked automatically</span>' : esc(o.manualPay.status)}</p>${o.manualPay.autoNote && o.manualPay.status === 'pending' ? `<p class="small low">${esc(o.manualPay.autoNote)}</p>` : ''}` : ''}
         ${o.courier ? `<p class="small">Steadfast · consignment ${esc(o.courier.consignmentId)} · tracking ${esc(o.courier.tracking)}</p>` : ''}
         <label>Status <select id="st-${esc(o.id)}" data-a-change="order-status" data-id="${esc(o.id)}">${STATUSES.map((st) => `<option ${st === o.status ? 'selected' : ''}>${st}</option>`).join('')}</select></label>
         <div class="row wrap">
           <a class="btn ghost small" href="#/invoice/${esc(o.id)}" target="_blank" rel="noopener">Invoice</a>
+          ${waNum(o.customer.phone) ? `<details class="wa-menu"><summary class="btn small wa-btn">WhatsApp customer</summary><div>${waTemplates(o).map(([l, t]) => `<a href="https://wa.me/${waNum(o.customer.phone)}?text=${encodeURIComponent(t)}" target="_blank" rel="noopener">${l}</a>`).join('')}</div></details>` : ''}
           ${ST().steadfast.on && ST().steadfast.connected && !o.courier && o.delivery === 'Delivery' && o.status !== 'Delivered' ? `<button class="btn small" data-a="send-steadfast" data-id="${esc(o.id)}" ${o.manualPay && o.manualPay.status === 'pending' ? 'disabled title="Verify the payment first"' : ''}>Send to Steadfast</button>` : ''}
         </div>
       </li>`).join('') || '<li class="muted">No orders yet.</li>'}</ul>`;
@@ -856,14 +898,15 @@ Sample refill, refills, 390, 25</textarea></label>
       <p class="trx">TrxID <strong>${esc(m.trxId)}</strong> <button type="button" class="link small" data-a="copy" data-text="${esc(m.trxId)}">Copy</button></p>
       ${dup ? '<p class="notice bad small">This TrxID is also on another order. Check carefully.</p>' : ''}
       <p class="small muted">${esc(o.customer.name)} · ${esc(o.customer.phone)} · ${esc(new Date(m.at).toLocaleString())}</p>
+      ${m.autoNote && m.status === 'pending' ? `<p class="small low">Automatic check: ${esc(m.autoNote)}</p>` : ''}
       ${m.status === 'pending' ? `<p class="help">Open your ${esc(m.method)} app or statement. Check that ${money(m.amount)} arrived from ${esc(m.sender)} with this TrxID.</p>
       <div class="row wrap"><button class="btn small" data-a="pay-ok" data-id="${esc(o.id)}">Received: confirm order</button>
         <label class="small">Reason if not found <input data-reason="${esc(o.id)}" placeholder="For example: amount does not match"></label>
         <button class="btn ghost small danger" data-a="pay-no" data-id="${esc(o.id)}">Not received</button></div>`
-      : `<p class="small ${m.status === 'verified' ? '' : 'low'}">${m.status === 'verified' ? 'Verified' : 'Rejected'} by ${esc(m.by || '')} · ${esc(m.doneAt ? new Date(m.doneAt).toLocaleString() : '')}${m.reason ? ' · ' + esc(m.reason) : ''}</p>`}
+      : `<p class="small ${m.status === 'verified' ? '' : 'low'}">${m.status === 'verified' ? (m.by === 'Automatic (SMS)' ? '<span class="auto-ok">Paid, checked automatically</span>' : 'Verified') : 'Rejected'}${m.by && m.by !== 'Automatic (SMS)' ? ' by ' + esc(m.by) : ''} · ${esc((m.doneAt || m.verifiedAt) ? new Date(m.doneAt || m.verifiedAt).toLocaleString() : '')}${m.reason ? ' · ' + esc(m.reason) : ''}</p>`}
     </li>`; };
     return `<h1>Payment verification</h1>
-      <p class="help">Customers who pay by bKash, Nagad or Rocket appear here. Confirm only after you see the money in your account. Confirming moves the order to "Confirmed". Rejecting tells the customer to call you.</p>
+      <p class="help">Customers who pay by bKash, Nagad or Rocket appear here. ${can('alerts') ? 'With the <a href="#/admin/alerts">automatic payment check</a> on, payments are confirmed by themselves when the payment SMS arrives. ' : ''}Confirm by hand only after you see the money in your account. Confirming moves the order to "Confirmed". Rejecting tells the customer to call you.</p>
       <h2>Waiting (${pend.length})</h2>
       <ul class="olist">${pend.map(card).join('') || '<li class="muted">Nothing waiting.</li>'}</ul>
       <h2 style="margin-top:22px">Recently checked</h2>
@@ -890,7 +933,98 @@ Sample refill, refills, 390, 25</textarea></label>
       </form>`;
   }
 
+  let custCache = null; let custLoading = false;
+  function customersView() {
+    if (!BEa()) return '<h1>Customers</h1><p class="notice">Customer accounts work on the live site.</p>';
+    if (!custCache && !custLoading) { custLoading = true; BEa().customers().then((l) => { custCache = l; }).catch((e) => { custCache = { error: e.message }; }).then(() => { custLoading = false; if ((location.hash || '').indexOf('#/admin/customers') === 0) RL.render(); }); }
+    if (!custCache) return '<h1>Customers</h1><p class="loading">Loading customers…</p>';
+    if (custCache.error) { const m = custCache.error; custCache = null; return `<h1>Customers</h1><p class="notice bad">${esc(m)}</p>`; }
+    const p10 = (x) => String(x || '').replace(/[^0-9]/g, '').slice(-10);
+    return `<h1>Customers</h1>
+      <p class="help">Every customer gets an account with their mobile number and a password when they order. If someone forgets their password, set a new one here and tell them on WhatsApp.</p>
+      <p class="small muted">${custCache.length} customer${custCache.length === 1 ? '' : 's'} <button class="link small" data-a="cust-refresh">Refresh</button></p>
+      <ul class="olist">${custCache.map((c) => { const n = S().orders.filter((o) => p10(o.customer.phone) === p10(c.phone)).length; return `<li class="acard">
+        <div class="ohead"><strong>${esc(c.name || 'No name')}</strong><span class="small muted">${n} order${n === 1 ? '' : 's'}</span></div>
+        <p class="small"><a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>${waNum(c.phone) ? ` · <a href="https://wa.me/${waNum(c.phone)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}${c.email ? ' · ' + esc(c.email) : ''}</p>
+        <p class="small muted">Joined ${esc(new Date(c.created_at).toLocaleDateString())}${c.last_login ? ' · last sign-in ' + esc(new Date(c.last_login).toLocaleDateString()) : ''}</p>
+        <details><summary class="small">Set a new password</summary><form class="row wrap" data-aform="cust-reset" data-phone="${esc(c.phone)}"><input name="pw" type="text" minlength="6" required placeholder="New password, 6+ characters" autocomplete="off"><button class="btn small">Save</button></form></details>
+      </li>`; }).join('') || '<li class="muted">No customer accounts yet. They are made when customers order.</li>'}</ul>`;
+  }
+
+  let alertCache = null; let alertLoading = false;
+  function loadAlerts() {
+    if (alertLoading) return; alertLoading = true;
+    Promise.all([BEa().alertSettings(), BEa().alertRecent().catch(() => []), BEa().paymentsIn().catch(() => [])])
+      .then(([cfg, log, pays]) => { alertCache = { cfg, log, pays }; })
+      .catch((e) => { alertCache = { error: e.message }; })
+      .then(() => { alertLoading = false; if ((location.hash || '').indexOf('#/admin/alerts') === 0) RL.render(); });
+  }
+  function alertsView() {
+    const notif = 'Notification' in window ? Notification.permission : 'unsupported';
+    const device = `<section class="acard"><h2>On this phone or computer</h2>
+      <p class="help">The admin plays a sound and shows a pop-up when a new order arrives, while this page is open. Turn on pop-ups once on each device you use.</p>
+      <div class="row wrap"><button class="btn small" data-a="notify-on" ${notif === 'granted' || notif === 'unsupported' ? 'disabled' : ''}>${notif === 'granted' ? 'Pop-ups are on' : notif === 'unsupported' ? 'Pop-ups not supported here' : 'Turn on pop-ups'}</button><button class="btn ghost small" data-a="ding">Play the sound</button></div></section>`;
+    if (!BEa()) return `<h1>Alerts and auto payments</h1>${device}<p class="notice">WhatsApp, email and automatic payment checks work on the live site.</p>`;
+    if (!alertCache) { loadAlerts(); return `<h1>Alerts and auto payments</h1>${device}<p class="loading">Loading settings…</p>`; }
+    if (alertCache.error) { const m = alertCache.error; alertCache = null; return `<h1>Alerts and auto payments</h1>${device}<p class="notice bad">${esc(m)}</p>`; }
+    const c = alertCache.cfg;
+    const sb = window.RELAXO_SUPABASE || {};
+    const hookUrl = (sb.url || '') + '/rest/v1/rpc/sms_in';
+    const headers = JSON.stringify({ apikey: sb.publishableKey || '', 'Content-Type': 'application/json' });
+    const tpl = JSON.stringify({ p_secret: c.sms_secret || '', p_text: '%text%', p_from: '%from%' });
+    const copy = (t) => `<button type="button" class="link small" data-a="copy" data-text="${esc(t)}">Copy</button>`;
+    const saved = (k) => (c[k] ? 'Saved. Leave empty to keep it.' : '');
+    return `<h1>Alerts and auto payments</h1>
+      <p class="help">Get told about every new order on WhatsApp and email, send customers an order email, and confirm bKash, Nagad and Rocket payments by themselves.</p>
+      ${device}
+      <form class="stack" data-aform="alerts-save">
+        <section class="acard"><h2>WhatsApp alert to the shop</h2>
+          <label class="check"><input type="checkbox" name="wa_on" ${c.wa_on ? 'checked' : ''}> Send a WhatsApp message for every new order</label>
+          <label>Shop WhatsApp number <input name="wa_phone" type="tel" value="${esc(c.wa_phone || '')}" placeholder="01XXXXXXXXX"></label>
+          <label>CallMeBot key <input name="wa_key" type="password" autocomplete="off" placeholder="${saved('wa_key') || 'The number the bot sends you'}"></label>
+          <details class="more"><summary>How to get the key (one time, 2 minutes)</summary><ol class="small">
+            <li>Open <a href="https://www.callmebot.com/blog/free-api-whatsapp-messages/" target="_blank" rel="noopener">callmebot.com WhatsApp page</a> on the shop phone and save the bot number it shows in your contacts.</li>
+            <li>From the shop WhatsApp, send it: <strong>I allow callmebot to send me messages</strong></li>
+            <li>The bot replies with your key. Type it in the box above and save.</li></ol>
+            <p class="small muted">Free, for messages to your own number only.</p></details>
+        </section>
+        <section class="acard"><h2>Emails</h2>
+          <label class="check"><input type="checkbox" name="email_on" ${c.email_on ? 'checked' : ''}> Email the shop for every new order</label>
+          <label>Shop email addresses <input name="admin_emails" value="${esc(c.admin_emails || '')}" placeholder="relaxobeanbag@gmail.com, another@gmail.com"></label>
+          <label class="check"><input type="checkbox" name="customer_email_on" ${c.customer_email_on ? 'checked' : ''}> Email customers an order confirmation (when they give an email)</label>
+          <label>Brevo API key <input name="brevo_key" type="password" autocomplete="off" placeholder="${saved('brevo_key') || 'Starts with xkeysib-'}"></label>
+          <div class="two-col"><label>Send from (email) <input name="from_email" type="email" value="${esc(c.from_email || '')}" placeholder="relaxobeanbag@gmail.com"></label>
+          <label>Send from (name) <input name="from_name" value="${esc(c.from_name || ST().businessName || 'Relaxo Bean Bag')}"></label></div>
+          <details class="more"><summary>How to set up Brevo (free, 300 emails a day)</summary><ol class="small">
+            <li>Make a free account at <a href="https://www.brevo.com" target="_blank" rel="noopener">brevo.com</a>.</li>
+            <li>Settings → Senders: add your shop email and click the link Brevo emails you.</li>
+            <li>Settings → SMTP and API → API keys: create a key, copy it into the box above, and save.</li></ol></details>
+          <label>Website address in messages <input name="site_url" value="${esc(c.site_url || location.origin)}"></label>
+        </section>
+        <div class="savebar"><button class="btn">Save alert settings</button><button type="button" class="btn ghost" data-a="alerts-test">Send a test</button></div>
+      </form>
+      <section class="acard"><h2>Recent messages</h2>
+        ${alertCache.log.length ? `<ul class="alog">${alertCache.log.map((l) => `<li><span class="ch">${esc(l.channel)}</span> ${esc(l.target || '')} ${l.order_id ? '· ' + esc(l.order_id) : ''}<br><small class="${l.status_code && l.status_code < 300 ? 'okc' : 'low'}">${l.status_code ? (l.status_code < 300 ? 'Sent' : 'Failed ' + l.status_code) : l.channel === 'error' ? esc(l.note) : 'Sending…'} · ${esc(new Date(l.at).toLocaleString())}${l.status_code >= 300 && l.reply ? ' · ' + esc(l.reply) : ''}</small></li>`).join('')}</ul>` : '<p class="muted">Nothing sent yet.</p>'}
+        <button class="link small" data-a="alerts-refresh">Refresh</button>
+      </section>
+      <section class="acard"><h2>Automatic payment check</h2>
+        <p class="help">The phone with your bKash, Nagad or Rocket SIM forwards each "money received" SMS here. When its TrxID and amount match an order, the order is marked paid by itself. Anything that does not match stays in Payment verification for you to check.</p>
+        <ol class="small steps">
+          <li>On that Android phone, install the free app <a href="https://github.com/bogkonstantin/android_income_sms_gateway_webhook" target="_blank" rel="noopener">Incoming SMS to URL forwarder</a> (on Google Play as "SMS to URL Forwarder").</li>
+          <li>Add a rule. Sender: <strong>*</strong> (or bKash, NAGAD, 16216).</li>
+          <li>Webhook URL: <code>${esc(hookUrl)}</code> ${copy(hookUrl)}</li>
+          <li>Headers: <code>${esc(headers)}</code> ${copy(headers)}</li>
+          <li>JSON template: <code>${esc(tpl)}</code> ${copy(tpl)}</li>
+          <li>Save, allow SMS permission, and turn off battery saving for the app.</li>
+        </ol>
+        <p class="small">The secret code in the template keeps strangers out. <button class="link small" data-a="sms-secret-new">Make a new secret code</button> (then update the app).</p>
+        <h3>Payments received by SMS</h3>
+        ${alertCache.pays.length ? `<ul class="alog">${alertCache.pays.map((x) => `<li><span class="ch">${esc(x.provider)}</span> ${money(x.amount)} · TrxID ${esc(x.trx_id)}${x.sender ? ' · from ' + esc(x.sender) : ''}<br><small class="${x.order_id ? 'okc' : 'muted'}">${x.order_id ? 'Matched order ' + esc(x.order_id) : 'No matching order yet'} · ${esc(new Date(x.at).toLocaleString())}</small></li>`).join('')}</ul>` : '<p class="muted">No payment SMS received yet.</p>'}
+      </section>`;
+  }
+
   const VIEWS = {
+    customers: customersView, alerts: alertsView,
     inbox: inboxView, password: passwordView, bulk: bulkView,
     editor, settings: settingsView, payments: paymentsView, categories: categoriesView,
     dashboard, orders, products, import: importView, coupons, reviews, returns: returnsView, support,
@@ -963,6 +1097,16 @@ Sample refill, refills, 390, 25</textarea></label>
 
   const savedFlash = (what) => { flashAdmin = `<p class="notice">${esc(what)} saved. <a href="#/" target="_blank" rel="noopener">View store</a></p>`; };
   const ACT = {
+    'cust-refresh'() { custCache = null; RL.render(); },
+    'alerts-refresh'() { alertCache = null; RL.render(); },
+    async 'alerts-test'() { try { RL.toast(await BEa().alertTest()); setTimeout(() => { alertCache = null; RL.render(); }, 4000); } catch (e) { RL.toast(e.message); } },
+    async 'sms-secret-new'() {
+      if (!await ask('Make a new secret code? The SMS app stops working until you paste the new template into it.', 'Make new code')) return;
+      const b = new Uint8Array(18); crypto.getRandomValues(b);
+      try { await BEa().saveAlertSettings({ sms_secret: [...b].map((x) => x.toString(16).padStart(2, '0')).join('') }); alertCache = null; RL.render(); } catch (e) { RL.toast(e.message); }
+    },
+    async 'notify-on'() { try { await Notification.requestPermission(); } catch (e) { /* ignore */ } RL.render(); },
+    ding() { ding(); },
     async 'admin-logout'() { sessionStorage.removeItem(ROLE_KEY); if (BEa()) await BEa().signOut(); location.hash = '#/admin'; RL.render(); },
     'bulk-template'() {
       const head = COLS.map((c) => c[0]).join(',');
@@ -1245,6 +1389,20 @@ Sample refill, refills, 390, 25</textarea></label>
     r.policy = String(fd.get('policy') || '').trim() || r.policy;
   }
   const AFORMS = {
+    async 'cust-reset'(f) {
+      const pw = String(new FormData(f).get('pw') || '');
+      try { await BEa().resetCustomer(f.dataset.phone, pw); RL.toast('New password saved. Tell the customer on WhatsApp.'); f.reset(); } catch (e) { RL.toast(e.message); }
+    },
+    async 'alerts-save'(f) {
+      const fd = new FormData(f);
+      const patch = { wa_on: fd.has('wa_on'), wa_phone: String(fd.get('wa_phone') || '').trim(), email_on: fd.has('email_on'), customer_email_on: fd.has('customer_email_on'),
+        admin_emails: String(fd.get('admin_emails') || '').trim(), from_email: String(fd.get('from_email') || '').trim(), from_name: String(fd.get('from_name') || '').trim(), site_url: String(fd.get('site_url') || '').trim().replace(/\/$/, '') };
+      const wk = String(fd.get('wa_key') || '').trim(); if (wk) patch.wa_key = wk;
+      const bk = String(fd.get('brevo_key') || '').trim(); if (bk) patch.brevo_key = bk;
+      if (patch.wa_on && (!patch.wa_phone || !(wk || alertCache.cfg.wa_key))) return RL.toast('Add the WhatsApp number and the CallMeBot key first.');
+      if ((patch.email_on || patch.customer_email_on) && (!patch.from_email || !(bk || alertCache.cfg.brevo_key))) return RL.toast('Add the Brevo key and the "send from" email first.');
+      try { await BEa().saveAlertSettings(patch); alertCache = null; savedFlash('Alert settings'); RL.render(); } catch (e) { RL.toast(e.message); }
+    },
     'set-business'(f) { const v = String(new FormData(f).get('businessName') || '').trim(); if (!v) return; ST().businessName = v; RL.save(); savedFlash('Business name'); RL.render(); },
     'set-delivery'(f) {
       const fd = new FormData(f);
@@ -1552,19 +1710,21 @@ Sample refill, refills, 390, 25</textarea></label>
 
   function render(hash) {
     if (!role()) return loginView();
+    if (knownOrders === null && S().orders) knownOrders = new Set(S().orders.map((o) => o.id));
     const parts = (hash || '').split('/');
     const tab = parts[2] || 'dashboard';
     const args = parts.slice(3).map(decodeURIComponent);
     const unread = totalUnread();
     lastUnread = unread;
     const pend = pendingPays().length;
-    const label = (k, l) => (k === 'support' && unread ? `${l} <b class="ubadge">${unread}</b>` : k === 'payments' && pend ? `${l} <b class="ubadge">${pend}</b>` : l);
+    const fresh = S().orders.filter((o) => o.status === 'Placed').length;
+    const label = (k, l) => (k === 'support' && unread ? `${l} <b class="ubadge">${unread}</b>` : k === 'payments' && pend ? `${l} <b class="ubadge">${pend}</b>` : k === 'orders' && fresh ? `${l} <b class="ubadge">${fresh}</b>` : l);
     const nav = GROUPS.map(([g, items]) => {
       const mine = items.filter(([k]) => can(k));
       if (!mine.length) return '';
       const links = mine.map(([k, l]) => `<a href="#/admin/${k}" ${k === tab ? 'aria-current="page"' : ''}>${label(k, l)}</a>`).join('');
       if (g === 'Advanced') return `<details class="more-nav" ${mine.some(([k]) => k === tab) ? 'open' : ''}><summary>More tools</summary>${links}</details>`;
-      return `<h3>${g}</h3>${links}`;
+      return `<h3><span class="gi">${GICON[g] || ''}</span>${g}</h3>${links}`;
     }).join('');
     const known = VIEWS[tab];
     const body = !known ? '<p class="notice bad">That admin page does not exist.</p>'
@@ -1573,7 +1733,7 @@ Sample refill, refills, 390, 25</textarea></label>
     const note = flashAdmin;
     flashAdmin = '';
     menuOpen = false;
-    const quick = [['dashboard', 'Home', '⌂'], ['orders', 'Orders', '▤'], ['products', 'Products', '▦'], ['support', 'Chat', '✉'], ['editor', 'Edit store', '✎']].filter(([k]) => can(k));
+    const quick = [['dashboard', 'Home', '⌂'], ['orders', 'Orders', '▤'], ['payments', 'Payments', '৳'], ['products', 'Products', '▦'], ['support', 'Chat', '✉']].filter(([k]) => can(k));
     return `<div class="admin">
       <header class="admin-top">
         <button class="amenu-btn" data-a="admin-menu" aria-label="Admin menu">☰</button>
@@ -1587,7 +1747,7 @@ Sample refill, refills, 390, 25</textarea></label>
       </aside>
       <div class="admin-scrim" data-a="admin-menu"></div>
       <section class="admin-main">${note}${body}</section>
-      <nav class="admin-bottom" aria-label="Admin shortcuts">${quick.map(([k, l, i]) => `<a href="#/admin/${k}" ${k === tab ? 'aria-current="page"' : ''}><span aria-hidden="true">${i}</span>${l}${k === 'support' && unread ? `<b class="ubadge">${unread}</b>` : ''}</a>`).join('')}</nav>
+      <nav class="admin-bottom" aria-label="Admin shortcuts">${quick.map(([k, l, i]) => `<a href="#/admin/${k}" ${k === tab ? 'aria-current="page"' : ''}><span aria-hidden="true">${i}</span>${l}${k === 'support' && unread ? `<b class="ubadge">${unread}</b>` : k === 'orders' && fresh ? `<b class="ubadge">${fresh}</b>` : k === 'payments' && pend ? `<b class="ubadge">${pend}</b>` : ''}</a>`).join('')}</nav>
     </div>`;
   }
 
@@ -1597,8 +1757,30 @@ Sample refill, refills, 390, 25</textarea></label>
     if (log) log.scrollTop = log.scrollHeight;
   }
 
+  let audioCtx = null;
+  function ding() {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      [0, 0.18].forEach((t, i) => { const o = audioCtx.createOscillator(); const g = audioCtx.createGain(); o.frequency.value = i ? 1046 : 784; g.gain.setValueAtTime(0.0001, audioCtx.currentTime + t); g.gain.exponentialRampToValueAtTime(0.3, audioCtx.currentTime + t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + t + 0.35); o.connect(g).connect(audioCtx.destination); o.start(audioCtx.currentTime + t); o.stop(audioCtx.currentTime + t + 0.4); });
+    } catch (e) { /* no sound */ }
+  }
+  let knownOrders = null;
+  function checkNewOrders() {
+    const ids = S().orders.map((o) => o.id);
+    if (knownOrders === null) { knownOrders = new Set(ids); return; }
+    const fresh = S().orders.filter((o) => !knownOrders.has(o.id));
+    ids.forEach((id) => knownOrders.add(id));
+    if (!fresh.length) return;
+    ding();
+    const o = fresh[0];
+    const text = `${o.id} · ${o.customer.name} · ${money(o.total)}${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ''}`;
+    RL.toast('New order: ' + text);
+    try { if ('Notification' in window && Notification.permission === 'granted') new Notification('New order at ' + (ST().businessName || 'Relaxo'), { body: text, icon: 'icons/icon-192.png', tag: 'order-' + o.id }); } catch (e) { /* ignore */ }
+  }
+
   /* Called when another tab (a customer) changes the data. */
   function onLiveUpdate() {
+    checkNewOrders();
     const h = location.hash || '';
     const before = lastUnread;
     const now = totalUnread();

@@ -281,7 +281,9 @@
     const email = String(fd.get('email') || '').trim();
     const address = String(fd.get('address') || '').trim();
     const po = String(fd.get('po') || '').trim();
+    const password = String(fd.get('password') || '');
     const errs = [];
+    if (BE && !BE.customer() && password.length < 6) errs.push('Choose a password of at least 6 characters for your account.');
     if (!name) errs.push('Enter your name.');
     if (!/^(\+?880|0)1[3-9]\d{8}$/.test(phone)) errs.push('Enter a valid Bangladeshi mobile number, for example 01XXXXXXXXX.');
     if (o.delivery === 'delivery' && !address) errs.push('Enter a delivery address, or choose store pickup.');
@@ -305,7 +307,7 @@
       return;
     }
 
-    if (BE && BE.hasPublic) return placeOrderServer(f, { o, lines, t, name, phone, email, address, manual });
+    if (BE && BE.hasPublic) return placeOrderServer(f, { o, lines, t, name, phone, email, address, manual, password });
 
     lines.forEach((x) => { x.v.stock -= x.l.qty; });
     if (t.gc) t.gc.balance -= t.giftUsed;
@@ -337,7 +339,7 @@
   }
 
   async function placeOrderServer(f, c) {
-    const { o, lines, t, name, phone, email, address, manual } = c;
+    const { o, lines, t, name, phone, email, address, manual, password } = c;
     const btn = f.querySelector('button[type=submit]');
     const box = $('#form-errors');
     if (btn) { btn.disabled = true; btn.textContent = 'Placing your order…'; }
@@ -363,7 +365,15 @@
       state.cartCoupon = '';
       track('purchase', { orderId: order.id, value: order.total });
       try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
-      flash = order.manualPay ? `<p class="notice">Order placed. We are checking your ${esc(order.manualPay.method)} payment (TrxID ${esc(order.manualPay.trxId)}). You will see "Payment verified" here once our team confirms it.</p>` : '<p class="notice">Order placed. Pay in cash when your order arrives. We will call you to confirm.</p>';
+      let acctNote = '';
+      if (password) {
+        try {
+          const r = await BE.customerAfterOrder(order.id, phone, password);
+          acctNote = r.exists ? ' You already have an account with this number: <a href="#/account">sign in</a> with your old password to see all your orders.' : ' Your account is ready: see this order any time in <a href="#/account">My account</a>.';
+        } catch (e) { /* the order itself is placed; the account can be made later */ }
+      }
+      const paidNow = order.manualPay && order.manualPay.status === 'verified';
+      flash = order.manualPay ? `<p class="notice">Order placed. ${paidNow ? `Your ${esc(order.manualPay.method)} payment is confirmed.` : `We are checking your ${esc(order.manualPay.method)} payment (TrxID ${esc(order.manualPay.trxId)}).`}${acctNote}</p>` : `<p class="notice">Order placed. Pay in cash when your order arrives. We will call you to confirm.${acctNote}</p>`;
       location.hash = '#/order/' + order.id;
       render();
     } catch (e) {
@@ -455,7 +465,9 @@
           <a href="#/returns">Returns and exchanges</a>
           <a href="#/contact">Contact us</a>
           <a href="#/wishlist">Saved items</a>
+          <a href="#/account">My account</a>
           ${deferredInstall ? '<button class="link" type="button" data-action="install">Install app</button>' : ''}
+          <a class="staff-link" href="#/admin">Staff login (admin panel)</a>
         </nav>
       </aside>
     </div>`;
@@ -494,7 +506,7 @@
         <a href="#/track">Track order</a><a href="#/policy/shipping">Shipping</a><a href="#/policy/returns">Returns</a><a href="#/policy/privacy">Privacy</a><a href="#/policy/terms">Terms</a>
       </nav>
     </div>
-    <div class="copy"><span>© ${new Date().getFullYear()} ${esc(ST().businessName || 'Relaxo Bean Bag')}</span><a href="#/admin">Staff login</a></div>`;
+    <div class="copy"><span>© ${new Date().getFullYear()} ${esc(ST().businessName || 'Relaxo Bean Bag')}</span><a class="staff-btn" href="#/admin">Staff login</a></div>`;
   }
 
   const photo = (src, alt) => `<img class="photo" src="${esc(src)}" alt="${esc(alt)}" loading="lazy">`;
@@ -781,8 +793,11 @@
     <div class="checkout">
       <form class="stack" id="checkout-form" data-form="checkout" novalidate>
         <fieldset><legend>Contact</legend>
-          <label>Full name <input name="name" required autocomplete="name" value="${esc(acc.name)}"></label>
-          <label>Mobile number <input name="phone" type="tel" required autocomplete="tel" placeholder="01XXXXXXXXX"></label>
+          ${BE && BE.customer() ? `<p class="signed-in">Signed in as <strong>${esc(BE.customer().name || BE.customer().phone)}</strong>. This order will show in <a href="#/account">My account</a>.</p>` : ''}
+          <label>Full name <input name="name" required autocomplete="name" value="${esc((BE && BE.customer() && BE.customer().name) || acc.name)}"></label>
+          <label>Mobile number <input name="phone" type="tel" required autocomplete="tel" placeholder="01XXXXXXXXX" value="${esc((BE && BE.customer() && BE.customer().phone) || '')}"></label>
+          ${BE && !BE.customer() ? `<label>Choose a password <input name="password" type="password" minlength="6" autocomplete="new-password" required placeholder="At least 6 characters"></label>
+          <p class="small muted acct-note">Your account is made with this mobile number and password, so you can see your orders any time. Already have one? <a href="#/account">Sign in</a></p>` : ''}
           <label>Email (optional) <input name="email" type="email" autocomplete="email" value="${esc(acc.email)}"></label>
         </fieldset>
         <fieldset><legend>Delivery</legend>
@@ -793,8 +808,8 @@
           ${ST().pickup ? `<label>Pickup point <select name="pickup">${state.pickupPoints.map((p) => `<option value="${p.id}">${esc(p.name)}, ${esc(p.address)}</option>`).join('')}</select></label>` : ''}
         </fieldset>
         <fieldset><legend>Payment</legend>
-          ${payOptions().map(([k, l], i) => `<label class="radio"><input type="radio" name="payment" value="${k}" ${k === firstPay ? 'checked' : ''}> ${esc(l)}${k !== 'cod' ? ' (Send Money)' : ''}</label>`).join('')}
-          ${Object.keys(MANUAL).filter((k) => payOptions().some(([x]) => x === k)).map((k) => `<div class="pay-box" data-for="${k}" ${k === firstPay ? '' : 'hidden'}>
+          <div class="pay-opts">${payOptions().map(([k, l]) => `<label class="radio pay-opt pay-${k}"><input type="radio" name="payment" value="${k}" ${k === firstPay ? 'checked' : ''}><span class="pay-name">${esc(l)}</span><span class="pay-sub">${k === 'cod' ? 'Pay when it arrives' : 'Send Money'}</span></label>`).join('')}</div>
+          ${Object.keys(MANUAL).filter((k) => payOptions().some(([x]) => x === k)).map((k) => `<div class="pay-box pay-${k}" data-for="${k}" ${k === firstPay ? '' : 'hidden'}>
             <p><strong>How to pay with ${MANUAL[k]}</strong></p>
             <ol class="small">
               <li>Open your ${MANUAL[k]} app and choose <strong>Send Money</strong>.</li>
@@ -924,19 +939,62 @@
       <tbody>${rows.map(([label, fn]) => `<tr><th scope="row">${label}</th>${items.map((p) => `<td>${esc(fn(p))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   }
 
+  let acct = { data: null, loading: false, error: '' };
+  function loadAccount() {
+    if (acct.loading) return;
+    acct.loading = true;
+    BE.customerOrders().then((d) => { acct = { data: d, loading: false, error: '' }; })
+      .catch((e) => { acct = { data: null, loading: false, error: e.message }; })
+      .then(() => { if ((location.hash || '').indexOf('#/account') === 0) render(); });
+  }
+  const statusClass = (st) => ({ Delivered: 'ok', Shipped: 'go', Packed: 'go', Confirmed: 'go', Cancelled: 'bad' }[st] || 'wait');
+  function customerAccount() {
+    setMeta('My account | Relaxo', 'Your orders and account.');
+    const c = BE.customer();
+    const wa = (state.site.whatsapp || '').replace(/[^0-9]/g, '');
+    if (!c) {
+      return `<div class="acct-wrap">
+        <h1>Sign in</h1>
+        <p class="muted">Use the mobile number and password from your order. Your account is made automatically when you place your first order.</p>
+        <form class="stack" data-form="cust-login">
+          <label>Mobile number <input name="phone" type="tel" required autocomplete="tel" placeholder="01XXXXXXXXX"></label>
+          <label>Password <input name="password" type="password" required autocomplete="current-password"></label>
+          <div id="login-err" class="errors" role="alert"></div>
+          <button class="btn">Sign in</button>
+        </form>
+        <p class="small muted">Forgot your password? ${wa ? `<a href="https://wa.me/${esc(wa)}?text=${encodeURIComponent('Hi, I forgot my Relaxo account password.')}" target="_blank" rel="noopener">Message us on WhatsApp</a>` : '<a href="#/contact">Contact us</a>'} and we will set a new one.</p>
+        <div class="hub">
+          <a href="#/track"><strong>Track an order</strong><span>With your order number</span></a>
+          <a href="#/wishlist"><strong>Saved items</strong><span>${state.wishlist.length} saved</span></a>
+        </div>
+      </div>`;
+    }
+    if (!acct.data && !acct.error) { loadAccount(); return '<div class="acct-wrap"><h1>My account</h1><p class="loading">Loading your orders…</p></div>'; }
+    if (acct.error) { const msg = acct.error; acct.error = ''; return `<div class="acct-wrap"><h1>My account</h1><p class="notice bad">${esc(msg)}</p><p><a href="#/account">Try again</a></p></div>`; }
+    const d = acct.data;
+    return `<div class="acct-wrap">
+      <div class="acct-head"><div><h1>Hi, ${esc(d.name || 'there')}</h1><p class="muted">${esc(d.phone)}</p></div><button class="btn ghost small" data-action="cust-logout">Sign out</button></div>
+      <h2>Your orders</h2>
+      ${d.orders.length ? `<div class="my-orders">${d.orders.map((o) => `<article class="my-order">
+        <div class="mo-top"><strong>${esc(o.id)}</strong><span class="chip-st ${statusClass(o.status)}">${esc(o.status)}</span></div>
+        <p class="small muted">${esc(o.createdAt)} · ${esc(o.payment)} · ${esc(o.paymentStatus)}</p>
+        <p>${(o.items || []).map((it) => `${esc(it.name)} × ${it.qty}`).join('<br>')}</p>
+        <div class="mo-foot"><strong>${money(o.total)}</strong>${o.courier && o.courier.tracking ? `<span class="small">Courier tracking: ${esc(o.courier.tracking)}</span>` : ''}</div>
+        <details><summary>Order progress</summary>${timelineHtml(o)}</details>
+      </article>`).join('')}</div>` : '<p class="empty">No orders yet. <a href="#/shop">Start shopping</a>.</p>'}
+      <details class="acct-pw"><summary>Change password</summary>
+        <form class="stack" data-form="cust-password">
+          <label>Current password <input name="old" type="password" required autocomplete="current-password"></label>
+          <label>New password <input name="new" type="password" minlength="6" required autocomplete="new-password"></label>
+          <button class="btn small">Save new password</button>
+        </form>
+      </details>
+    </div>`;
+  }
+
   function accountPage() {
     const a = state.account;
-    if (BE) {
-      setMeta('My account | Relaxo', 'Track orders, saved items and returns.');
-      return `<h1>My account</h1>
-        <p class="muted">No password needed. Use your order number and mobile number to see any order.</p>
-        <div class="hub">
-          <a href="#/track"><strong>Track an order</strong><span>See where your order is</span></a>
-          <a href="#/wishlist"><strong>Saved items</strong><span>${state.wishlist.length} saved</span></a>
-          <a href="#/returns"><strong>Returns and exchanges</strong><span>Start a request</span></a>
-          <a href="#/contact"><strong>Contact us</strong><span>Phone, WhatsApp, email</span></a>
-        </div>`;
-    }
+    if (BE) return customerAccount();
     if (!a.loggedIn) {
       setMeta('Account | Relaxo', 'Sign in to see orders and points.');
       return `<h1>Sign in</h1>
@@ -1230,6 +1288,7 @@
       save();
       render();
     },
+    async 'cust-logout'() { await BE.customerLogout(); acct = { data: null, loading: false, error: '' }; render(); },
     logout() {
       state.account = Object.assign({}, state.account, { loggedIn: false, name: '', email: '' });
       save();
@@ -1241,6 +1300,18 @@
   };
 
   const FORMS = {
+    async 'cust-login'(f) {
+      const fd = new FormData(f);
+      const box = document.getElementById('login-err');
+      const btn = f.querySelector('button'); if (btn) { btn.disabled = true; btn.textContent = 'Signing in…'; }
+      try { await BE.customerLogin(String(fd.get('phone') || ''), String(fd.get('password') || '')); acct = { data: null, loading: false, error: '' }; render(); }
+      catch (e) { if (box) box.innerHTML = `<p>${esc(e.message)}</p>`; if (btn) { btn.disabled = false; btn.textContent = 'Sign in'; } }
+    },
+    async 'cust-password'(f) {
+      const fd = new FormData(f);
+      try { await BE.customerSetPassword(String(fd.get('old') || ''), String(fd.get('new') || '')); toast('Password changed.'); f.reset(); }
+      catch (e) { toast(e.message); }
+    },
     'header-search'(f) {
       const q = String(new FormData(f).get('q') || '').trim();
       track('search', { q });

@@ -430,7 +430,7 @@ legend { font-weight: 600; color: var(--navy); padding: 0; margin-bottom: 4px; f
 
 /* ===== admin (mobile first) ===== */
 body.in-admin #app { max-width: none; padding: 0; }
-body.in-admin { background: #F3F4F7; }
+body.in-admin { background: var(--cream); }
 .admin { min-height: 100vh; }
 .admin-top { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: 12px; background: var(--navy); color: var(--cream); padding: 10px 14px; }
 .admin-top strong { flex: 1; font-size: 1rem; }
@@ -914,3 +914,109 @@ legend { font-size: 1.1rem; font-weight: 700; }
   #footer { margin-top: 80px; }
 }
 @media (min-width: 761px) { .copy { justify-content: flex-start; gap: 28px; } }
+
+/* ===== Dec 1 round 3: payments in brand colours, customer account, staff link, admin blocks ===== */
+/* payment choices */
+.pay-opts { display: grid; gap: 10px; }
+.stack label.pay-opt { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 4px 12px; padding: 14px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--cream); cursor: pointer; }
+.pay-opt .pay-name { font-weight: 700; font-size: 1rem; }
+.pay-opt .pay-sub { font-size: 0.78rem; color: var(--muted); font-weight: 500; }
+.pay-opt input { accent-color: var(--pc, var(--navy)); }
+.pay-bkash { --pc: #E2136E; --pc-soft: #FDE7F1; }
+.pay-nagad { --pc: #EC5B24; --pc-soft: #FDEDE4; }
+.pay-rocket { --pc: #8C3494; --pc-soft: #F4E8F5; }
+.pay-cod { --pc: var(--navy); --pc-soft: var(--cream-2); }
+.stack label.pay-opt:has(input:checked) { border-color: var(--pc); box-shadow: inset 0 0 0 1px var(--pc); background: var(--pc-soft); }
+.pay-opt:has(input:checked) .pay-name { color: var(--pc); }
+.pay-box { border: 0; border-radius: 12px; background: var(--pc-soft, #FFF8EC); padding: 0; overflow: hidden; }
+.pay-box > p:first-child { margin: 0; background: var(--pc, var(--navy)); color: #FFFFFF; padding: 12px 16px; }
+.pay-box > p:first-child strong { color: #FFFFFF; }
+.pay-box > :not(:first-child) { margin-left: 16px; margin-right: 16px; }
+.pay-box > :last-child { margin-bottom: 14px; }
+.pay-box ol { padding-left: 20px; }
+.pay-box .pay-amount, .pay-box ol strong { color: var(--pc); }
+.pay-box input { background: #FFFFFF; }
+.pay-box input:focus { outline-color: var(--pc); border-color: var(--pc); }
+
+/* checkout account note */
+.signed-in { margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--cream-2); font-size: 0.92rem; }
+.acct-note { margin: -6px 0 0; }
+
+/* customer account */
+.acct-wrap { max-width: 640px; margin: 0 auto; }
+.acct-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.acct-head h1 { margin-bottom: 0; }
+.acct-head .muted { margin: 2px 0 0; }
+.my-orders { display: grid; gap: 14px; }
+.my-order { border: 1px solid var(--line); border-radius: 14px; padding: 16px; background: var(--cream); }
+.mo-top, .mo-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.mo-top strong { font-size: 1.05rem; color: var(--navy); }
+.mo-foot { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 6px; }
+.mo-foot strong { font-size: 1.05rem; }
+.my-order details summary { cursor: pointer; font-size: 0.9rem; font-weight: 600; color: var(--navy); margin-top: 10px; }
+.chip-st { font-size: 0.76rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--cream-2); color: var(--ink); }
+.chip-st.ok { background: #E4F1EA; color: #24663F; } .chip-st.go { background: #E6EBF6; color: var(--navy); }
+.chip-st.wait { background: #FCEFD9; color: #8A5A12; } .chip-st.bad { background: #F7E2DE; color: var(--bad); }
+.acct-pw { margin-top: 26px; border-top: 1px solid var(--line); padding-top: 14px; }
+.acct-pw summary { cursor: pointer; font-weight: 600; color: var(--navy); }
+.loading { color: var(--muted); padding: 24px 0; }
+
+/* staff entry: easy to find */
+.drawer-links .staff-link { margin: 18px 20px 0; border: 1.5px solid var(--navy); border-radius: 12px; justify-content: center; color: var(--navy); border-bottom-width: 1.5px; }
+.copy .staff-btn { border: 1.5px solid var(--navy); color: var(--navy); padding: 6px 14px; border-radius: 999px; font-weight: 600; }
+.copy .staff-btn:hover { background: var(--navy); color: var(--cream); }
+
+/* admin: grouped blocks */
+.home-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; }
+.home-head h1 { margin-bottom: 0; }
+.home-head p { margin: 0; }
+.now-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 16px 0 6px; }
+.now-tiles a { display: grid; gap: 2px; padding: 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--cream); text-decoration: none; color: var(--ink); }
+.now-tiles a span { font-size: 0.82rem; color: var(--muted); font-weight: 600; }
+.now-tiles a strong { font-size: 1.8rem; line-height: 1.1; color: var(--navy); }
+.now-tiles a small { font-size: 0.74rem; color: var(--muted); }
+.now-tiles a.hot { border-color: var(--amber); background: #FFF4E0; }
+.now-tiles a.hot strong { color: #B4611B; }
+.ablock { margin-top: 22px; }
+.ablock h2 { display: flex; align-items: center; gap: 10px; font-size: 1.05rem; margin: 0 0 10px; }
+.gi { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--navy); color: var(--cream); flex: none; }
+.gi svg { width: 18px; height: 18px; }
+.atiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.atiles a { display: grid; gap: 3px; padding: 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--cream); text-decoration: none; color: var(--ink); min-height: 76px; align-content: start; }
+.atiles a strong { color: var(--navy); font-size: 0.95rem; }
+.atiles a span { font-size: 0.78rem; color: var(--muted); line-height: 1.35; }
+.atiles a:hover, .now-tiles a:hover { border-color: var(--navy); }
+details.sales { border-top: 1px solid var(--line); padding-top: 12px; }
+details.sales summary { cursor: pointer; list-style: none; }
+details.sales summary h2 { display: inline; font-size: 1.05rem; }
+details.sales summary::after { content: " +"; color: var(--muted); }
+details.sales[open] summary::after { content: " −"; }
+.admin-side h3 { display: flex; align-items: center; gap: 8px; font-size: .78rem; color: var(--navy); font-weight: 700; margin: 20px 0 6px; }
+.admin-side h3 .gi { width: 24px; height: 24px; border-radius: 7px; }
+.admin-side h3 .gi svg { width: 14px; height: 14px; }
+.admin-side nav a { padding: 10px 12px 10px 42px; }
+.auto-ok { color: #24663F; font-weight: 700; }
+.wa-menu { display: inline-block; position: relative; }
+.wa-menu summary { list-style: none; cursor: pointer; background: #1E8E4E; border-color: #1E8E4E; color: #FFFFFF; }
+.wa-menu summary::-webkit-details-marker { display: none; }
+.wa-menu > div { display: grid; margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--cream); min-width: 220px; }
+.wa-menu > div a { padding: 11px 14px; text-decoration: none; color: var(--ink); border-bottom: 1px solid var(--line); font-size: 0.9rem; font-weight: 500; }
+.wa-menu > div a:last-child { border-bottom: 0; }
+.alog { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.alog li { font-size: 0.88rem; padding: 8px 0; border-bottom: 1px solid var(--line); word-break: break-word; }
+.alog .ch { display: inline-block; font-size: 0.72rem; font-weight: 700; background: var(--cream-2); padding: 2px 8px; border-radius: 999px; margin-right: 4px; }
+.okc { color: #24663F; }
+.steps li { margin-bottom: 8px; }
+.steps code { word-break: break-all; font-size: 0.78rem; }
+@media (min-width: 761px) {
+  .now-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .atiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 1100px) { .atiles { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.olist .row.wrap { align-items: flex-start; }
+.wa-menu { flex-basis: 100%; order: -1; }
+.wa-menu > div { width: 100%; }
+.admin-top { background: var(--navy); }
+.acard { background: var(--cream); }
+.admin-main .acard { box-shadow: 0 1px 0 var(--line); }
+.admin .wa-menu summary.wa-btn, .wa-menu summary.btn { background: #1E8E4E; border-color: #1E8E4E; color: #FFFFFF; }

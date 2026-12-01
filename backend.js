@@ -305,6 +305,62 @@
     if (error) throw new Error(errText(error));
   };
 
+  /* ---------- customer accounts (phone + password) ---------- */
+  const CKEY = 'relaxo-customer';
+  BE.customer = () => { try { return JSON.parse(localStorage.getItem(CKEY) || 'null'); } catch (e) { return null; } };
+  const keepCustomer = (c) => { try { if (c) localStorage.setItem(CKEY, JSON.stringify(c)); else localStorage.removeItem(CKEY); } catch (e) { /* ignore */ } };
+  BE.customerAfterOrder = async (orderId, phone, password) => {
+    const { data, error } = await sb.rpc('customer_after_order', { p_order: orderId, p_phone: phone, p_password: password });
+    if (error) throw new Error(errText(error));
+    if (data && data.token) keepCustomer({ token: data.token, name: data.name, phone: data.phone });
+    return data || {};
+  };
+  BE.customerLogin = async (phone, password) => {
+    const { data, error } = await sb.rpc('customer_login', { p_phone: phone, p_password: password });
+    if (error) throw new Error(errText(error));
+    keepCustomer({ token: data.token, name: data.name, phone: data.phone });
+    return data;
+  };
+  BE.customerOrders = async () => {
+    const c = BE.customer();
+    if (!c) return null;
+    const { data, error } = await sb.rpc('customer_orders', { p_token: c.token });
+    if (error) { if (/sign in/i.test(errText(error))) keepCustomer(null); throw new Error(errText(error)); }
+    keepCustomer(Object.assign(c, { name: data.name, phone: data.phone }));
+    return data;
+  };
+  BE.customerLogout = async () => { const c = BE.customer(); keepCustomer(null); if (c) await sb.rpc('customer_logout', { p_token: c.token }); };
+  BE.customerSetPassword = async (oldPw, newPw) => {
+    const c = BE.customer();
+    const { error } = await sb.rpc('customer_set_password', { p_token: c ? c.token : '', p_old: oldPw, p_new: newPw });
+    if (error) throw new Error(errText(error));
+  };
+
+  /* ---------- staff: alerts, received payments, customers ---------- */
+  BE.alertSettings = async () => {
+    const { data, error } = await sb.from('alert_settings').select('data').eq('id', 1).maybeSingle();
+    if (error) throw new Error(errText(error));
+    return (data && data.data) || {};
+  };
+  BE.saveAlertSettings = async (patch) => {
+    const cur = await BE.alertSettings();
+    const { error } = await sb.from('alert_settings').update({ data: Object.assign(cur, patch), updated_at: new Date().toISOString() }).eq('id', 1);
+    if (error) throw new Error(errText(error));
+  };
+  BE.alertTest = async () => { const { data, error } = await sb.rpc('alert_test'); if (error) throw new Error(errText(error)); return data; };
+  BE.alertRecent = async () => { const { data, error } = await sb.rpc('alert_recent'); if (error) throw new Error(errText(error)); return data || []; };
+  BE.paymentsIn = async () => {
+    const { data, error } = await sb.from('payments_in').select('*').order('id', { ascending: false }).limit(30);
+    if (error) throw new Error(errText(error));
+    return data || [];
+  };
+  BE.customers = async () => {
+    const { data, error } = await sb.from('customers').select('phone,name,email,created_at,last_login').order('created_at', { ascending: false }).limit(500);
+    if (error) throw new Error(errText(error));
+    return data || [];
+  };
+  BE.resetCustomer = async (phone, pw) => { const { error } = await sb.rpc('staff_reset_customer', { p_phone: phone, p_new: pw }); if (error) throw new Error(errText(error)); };
+
   /* ---------- customers ---------- */
   BE.placeOrder = async (payload) => {
     const { data, error } = await sb.rpc('place_order', { p: payload });
