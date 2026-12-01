@@ -30,7 +30,7 @@
   function defaultSite() {
     return {
       offer: '', note: '',
-      about: 'Comfort is not a luxury. Relaxo bean bags are made for long evenings, reading corners and family rooms.',
+      about: 'Comfy bean bags for every room, delivered all over Bangladesh.',
       address: 'Malancho, Keraniganj, Dhaka', phone: '01873990004', email: 'relaxobeanbag@gmail.com', facebook: 'https://www.facebook.com/share/1DvjqELtTZ/', whatsapp: '8801873990004',
       slides: JSON.parse(JSON.stringify(DEFAULT_SLIDES)),
       show: { categories: true, best: true, all: true, trust: true, business: true },
@@ -572,12 +572,17 @@
           <a href="#/wishlist">Saved items</a>
           <a href="#/account">My account</a>
           ${deferredInstall ? '<button class="link" type="button" data-action="install">Install app</button>' : ''}
-          <a class="staff-link" href="#/admin">Staff login (admin panel)</a>
+          <a class="staff-link" href="#/admin">Staff Login</a>
         </nav>
       </aside>
     </div>`;
   }
 
+  function payBadges() {
+    const logos = state.site.payLogos || {};
+    const list = [['cod', 'Cash on delivery'], ['bkash', 'bKash'], ['nagad', 'Nagad'], ['rocket', 'Rocket']].filter(([k]) => ST().pay[k] && ST().pay[k].on && (k === 'cod' || ST().pay[k].number));
+    return list.map(([k, l]) => (logos[k] ? `<span class="pay-logo"><img src="${esc(logos[k])}" alt="${l}" loading="lazy"></span>` : `<b class="pay-badge pay-${k}">${l}</b>`)).join('');
+  }
   function footer() {
     const st = state.site;
     const tel = (st.phone || '').replace(/[^0-9+]/g, '');
@@ -592,8 +597,8 @@
         <img src="logo-wide.jpg" alt="Relaxo Bean Bag" class="foot-logo" width="480" height="377" loading="lazy">
         <p>${esc(st.about)}</p>
         <div class="foot-social">
-          ${st.facebook ? `<a href="${esc(st.facebook)}" rel="noopener" target="_blank">Facebook</a>` : ''}
-          ${wa ? `<a href="https://wa.me/${esc(wa)}" rel="noopener" target="_blank">WhatsApp</a>` : ''}
+          ${wa ? `<a class="soc-wa" href="https://wa.me/${esc(wa)}" rel="noopener" target="_blank">${(st.payLogos || {}).whatsapp ? `<img src="${esc(st.payLogos.whatsapp)}" alt="">` : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v10H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="12" cy="10.5" r="1.1" fill="currentColor"/><circle cx="15.5" cy="10.5" r="1.1" fill="currentColor"/></svg>'}WhatsApp</a>` : ''}
+          ${st.facebook ? `<a class="soc-fb" href="${esc(st.facebook)}" rel="noopener" target="_blank">${(st.payLogos || {}).facebook ? `<img src="${esc(st.payLogos.facebook)}" alt="">` : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 19.5c.8-3.3 3.1-5 6-5s5.2 1.7 6 5M15.5 5.3a3.2 3.2 0 0 1 0 6.4M17.5 14.8c1.7.6 2.9 2.2 3.5 4.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'}Facebook</a>` : ''}
         </div>
       </div>
       <div class="foot-contact">
@@ -606,12 +611,13 @@
         <h2>Shop</h2>
         <a href="#/shop">All products</a><a href="#/bundles">Bundles</a>${ST().gift.on ? '<a href="#/gift-cards">Gift cards</a>' : ''}<a href="#/contact">Contact us</a>
       </nav>
-      <nav class="foot-links" aria-label="Help">
+      <nav class="foot-links" aria-label="Help" data-x="help">
         <h2>Help</h2>
         <a href="#/track">Track order</a><a href="#/policy/shipping">Shipping</a><a href="#/policy/returns">Returns</a><a href="#/policy/privacy">Privacy</a><a href="#/policy/terms">Terms</a>
       </nav>
     </div>
-    <div class="copy"><span>© ${new Date().getFullYear()} ${esc(ST().businessName || 'Relaxo Bean Bag')}</span><a class="staff-btn" href="#/admin">Staff login</a></div>`;
+    ${payBadges() ? `<div class="foot-pay"><span>We accept</span>${payBadges()}</div>` : ''}
+    <div class="copy"><span>© ${new Date().getFullYear()} ${esc(ST().businessName || 'Relaxo Bean Bag')}</span><a class="staff-btn" href="#/admin">Staff Login</a></div>`;
   }
 
   const photo = (src, alt) => `<img class="photo" src="${esc(src)}" alt="${esc(alt)}" loading="lazy">`;
@@ -829,6 +835,7 @@
           <button class="btn add-btn" data-action="add" data-pid="${p.id}" data-vid="${buyVariant(p).id}" ${stock > 0 ? '' : 'disabled'}>${stock > 0 ? 'Add to cart' : 'Out of stock'}</button>
           <button class="btn buy-now" data-action="buyNow" data-pid="${p.id}" data-vid="${buyVariant(p).id}" ${stock > 0 ? '' : 'disabled'}>Buy now</button>
         </div>
+        ${payBadges() ? `<div class="pdp-pay"><span>Pay with</span>${payBadges()}</div>` : ''}
         ${isBusiness() ? `<p class="small muted">Business pricing: ${ST().wholesale.pct}% off from ${ST().wholesale.minQty} units.</p>` : ''}
         <div class="row-actions">
           <button class="link" data-action="wish" data-pid="${p.id}">${state.wishlist.includes(p.id) ? 'Saved to wishlist' : 'Save to wishlist'}</button>
@@ -901,8 +908,11 @@
           ${BE && BE.customer() ? `<p class="signed-in">Signed in as <strong>${esc(BE.customer().name || BE.customer().phone)}</strong>. This order will show in <a href="#/account">My account</a>.</p>` : ''}
           <label>Full name <input name="name" required autocomplete="name" value="${esc((BE && BE.customer() && BE.customer().name) || acc.name)}"></label>
           <label>Mobile number <input name="phone" type="tel" required autocomplete="tel" placeholder="01XXXXXXXXX" value="${esc((BE && BE.customer() && BE.customer().phone) || '')}"></label>
-          ${BE && !BE.customer() ? `<label>Choose a password <input name="password" type="password" minlength="6" autocomplete="new-password" required placeholder="At least 6 characters"></label>
-          <p class="small muted acct-note">Your account is made with this mobile number and password, so you can see your orders any time. Already have one? <a href="#/account">Sign in</a></p>` : ''}
+          ${BE && !BE.customer() ? `<div class="acct-box">
+            <div class="acct-box-head"><span class="acct-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><div><strong>Your Relaxo account</strong><span>Made for you with this mobile number. Track orders and check out faster next time.</span></div></div>
+            <label>Choose a password <span class="pw-wrap"><input name="password" type="password" minlength="6" autocomplete="new-password" required placeholder="At least 6 characters"><button type="button" class="pw-eye" data-action="pw-toggle" aria-label="Show password">Show</button></span></label>
+            <p class="small muted">Already have an account? <a href="#/account">Sign in</a></p>
+          </div>` : ''}
           <label>Email (optional) <input name="email" type="email" autocomplete="email" value="${esc(acc.email)}"></label>
         </fieldset>
         <fieldset><legend>Delivery</legend>
@@ -929,12 +939,33 @@
     </div>`;
   }
 
+  /* Order progress: a bar that fills up to the current step, with a marker riding on it. */
+  const STEP_TEXT = {
+    Placed: 'We have your order and will call you to confirm it.',
+    Confirmed: 'Your order is confirmed. We are getting it ready.',
+    Packed: 'Your order is packed and will be handed to the courier soon.',
+    Shipped: 'Your order is on the way. Keep your phone on for the rider.',
+    Delivered: 'Delivered. Enjoy your new bean bag!',
+    Cancelled: 'This order was cancelled. Call us if this is a mistake.',
+  };
+  const STEP_ICON = {
+    Placed: '<path d="M7 4h10v16H7z M9.5 8h5M9.5 11.5h5M9.5 15h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    Confirmed: '<path d="M5 12.5 10 17l9-10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+    Packed: '<path d="M3.5 8 12 4l8.5 4v8L12 20l-8.5-4z M3.5 8 12 12l8.5-4M12 12v8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+    Shipped: '<path d="M2.5 6.5h11v9h-11z M13.5 9.5h4l3 3v3h-7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="7" cy="17" r="1.8" fill="currentColor"/><circle cx="17" cy="17" r="1.8" fill="currentColor"/>',
+    Delivered: '<path d="M4 11 12 4l8 7v9H4z M9.5 20v-5.5h5V20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  };
   function timelineHtml(o) {
-    return `<ol class="timeline">${R.STEPS.map((s) => {
-      const hit = o.timeline.find((t) => t.status === s);
-      const cls = hit ? (o.status === s ? 'current' : 'done') : '';
-      return `<li class="${cls}"><span>${s}</span>${hit ? ` <small class="muted">${esc(hit.at)}</small>` : ''}</li>`;
-    }).join('')}</ol>`;
+    const steps = R.STEPS;
+    const cancelled = o.status === 'Cancelled';
+    const idx = Math.max(0, steps.indexOf(o.status));
+    const pct = cancelled ? 0 : Math.round((idx / (steps.length - 1)) * 100);
+    const when = (st) => { const hit = (o.timeline || []).find((t) => t.status === st); return hit ? String(hit.at).slice(5, 10).split('-').reverse().join('/') : ''; };
+    return `<div class="track ${cancelled ? 'is-cancelled' : ''}" style="--p:${pct}%">
+      <p class="track-now"><strong>${esc(o.status)}</strong><span>${esc(STEP_TEXT[o.status] || '')}</span></p>
+      <div class="track-bar" aria-hidden="true"><span class="track-fill"></span><span class="track-dot"><svg viewBox="0 0 24 24">${STEP_ICON[cancelled ? 'Placed' : steps[idx]] || ''}</svg></span></div>
+      <ol class="track-steps" aria-label="Order progress">${steps.map((st, i) => `<li class="${!cancelled && i < idx ? 'done' : !cancelled && i === idx ? 'on' : ''}"><span class="ts-dot"></span><b>${st}</b><small>${when(st) || '&nbsp;'}</small></li>`).join('')}</ol>
+    </div>`;
   }
 
   function orderDetail(o) {
@@ -955,8 +986,8 @@
     if (!o) return notFound('We could not find that order.');
     setMeta(`Order ${o.id} | Relaxo`, 'Order confirmation and status.');
     return `<section class="confirm"><h1>Order ${esc(o.id)}</h1>
-      <p>Keep this number to track your order. <a href="#/track?id=${o.id}">Track this order</a>.</p>
-      ${timelineHtml(o)}
+      <p class="muted">Keep this number to track your order any time.</p>
+      <div class="track-card">${timelineHtml(o)}</div>
       ${orderDetail(o)}
     </section>`;
   }
@@ -975,24 +1006,37 @@
   }
 
   function trackPage() {
-    setMeta('Track order | Relaxo', 'Track your order with your order number and mobile number.');
+    setMeta('Track your order | Relaxo', 'See where your order is with your order number and mobile number.');
     const hp = hashParams();
     const id = (hp.get('id') || '').trim().toUpperCase();
     const phone = (hp.get('phone') || '').trim();
     let result = '';
     if (id) {
       const o = state.orders.find((x) => x.id === id);
-      if (!o) result = '<p class="notice bad">No order matches that number. Check the order ID and try again.</p>';
-      else if (phone && !o.customer.phone.endsWith(phone.slice(-4))) result = '<p class="notice bad">The mobile number does not match this order.</p>';
-      else result = `<h2>Order ${esc(o.id)}</h2>${timelineHtml(o)}<p class="small muted">Status: ${esc(o.status)} · Payment: ${esc(o.paymentStatus)}</p>${o.courier ? `<p class="small">Courier: ${esc(o.courier.name)} · Tracking code <strong>${esc(o.courier.tracking)}</strong></p>` : ''}`;
+      if (!o) result = '<div class="track-card"><p class="notice bad">No order matches that number and mobile. Check them and try again, or contact us.</p></div>';
+      else if (phone && o.customer && o.customer.phone && !String(o.customer.phone).endsWith(phone.slice(-4))) result = '<div class="track-card"><p class="notice bad">The mobile number does not match this order.</p></div>';
+      else result = `<div class="track-card">
+        <div class="tc-head"><div><span class="muted small">Order</span><h2>${esc(o.id)}</h2></div><div class="tc-total"><span class="muted small">Total</span><strong>${money(o.total)}</strong></div></div>
+        ${timelineHtml(o)}
+        <div class="tc-meta">
+          <p><span>Placed</span>${esc(o.createdAt)}</p>
+          <p><span>Payment</span>${esc(o.payment)} · ${esc(o.paymentStatus)}</p>
+          ${o.courier ? `<p><span>Courier</span>${esc(o.courier.name)} · tracking <strong>${esc(o.courier.tracking)}</strong></p>` : ''}
+        </div>
+        ${o.items ? `<ul class="tc-items">${o.items.map((it) => `<li><span>${esc(it.name)}</span><b>× ${it.qty}</b></li>`).join('')}</ul>` : ''}
+      </div>`;
     }
-    return `<h1>Track order</h1>
-      <form class="stack" data-form="track">
-        <label>Order number <input name="id" value="${esc(id)}" required placeholder="RB1001" autocomplete="off"></label>
-        <label>Mobile number used for the order <input name="phone" type="tel" value="${esc(phone)}" placeholder="01XXXXXXXXX"></label>
-        <button class="btn small">Track</button>
+    return `<section class="track-page">
+      <h1>Track your order</h1>
+      <p class="muted">Type your order number (for example RB1001) and the mobile number you ordered with.</p>
+      <form class="track-form" data-form="track">
+        <label>Order number <input name="id" value="${esc(id)}" required placeholder="RB1001" autocomplete="off" autocapitalize="characters"></label>
+        <label>Mobile number <input name="phone" type="tel" inputmode="numeric" value="${esc(phone)}" required placeholder="01XXXXXXXXX"></label>
+        <button class="btn">Track order</button>
       </form>
-      <div class="section">${result}</div>`;
+      ${result}
+      ${BE ? `<p class="small muted track-alt">Have an account? <a href="#/account">Sign in</a> to see all your orders.</p>` : ''}
+    </section>`;
   }
 
   function returnsPage() {
@@ -1049,15 +1093,24 @@
     const wa = (state.site.whatsapp || '').replace(/[^0-9]/g, '');
     if (!c) {
       return `<div class="acct-wrap">
-        <h1>Sign in</h1>
-        <p class="muted">Use the mobile number and password from your order. Your account is made automatically when you place your first order.</p>
-        <form class="stack" data-form="cust-login">
-          <label>Mobile number <input name="phone" type="tel" required autocomplete="tel" placeholder="01XXXXXXXXX"></label>
-          <label>Password <input name="password" type="password" required autocomplete="current-password"></label>
-          <div id="login-err" class="errors" role="alert"></div>
-          <button class="btn">Sign in</button>
-        </form>
-        <p class="small muted">Forgot your password? ${wa ? `<a href="https://wa.me/${esc(wa)}?text=${encodeURIComponent('Hi, I forgot my Relaxo account password.')}" target="_blank" rel="noopener">Message us on WhatsApp</a>` : '<a href="#/contact">Contact us</a>'} and we will set a new one.</p>
+        <div class="auth-card">
+          <img src="logo-wide.jpg" alt="${esc(ST().businessName || 'Relaxo Bean Bag')}" class="auth-logo" width="480" height="377">
+          <h1>Sign in</h1>
+          <p class="muted">Use the mobile number and password from your order.</p>
+          <form class="stack" data-form="cust-login">
+            <label>Mobile number <input name="phone" type="tel" inputmode="numeric" required autocomplete="tel" placeholder="01XXXXXXXXX"></label>
+            <label>Password <span class="pw-wrap"><input name="password" type="password" autocomplete="current-password" required placeholder="Your password"><button type="button" class="pw-eye" data-action="pw-toggle" aria-label="Show password">Show</button></span></label>
+            <div id="login-err" class="errors" role="alert"></div>
+            <button class="btn">Sign in</button>
+          </form>
+          <p class="small auth-forgot">Forgot your password? ${wa ? `<a href="https://wa.me/${esc(wa)}?text=${encodeURIComponent('Hi, I forgot my Relaxo account password.')}" target="_blank" rel="noopener">Message us on WhatsApp</a>` : '<a href="#/contact">Contact us</a>'}</p>
+        </div>
+        <div class="auth-new">
+          <strong>New here?</strong>
+          <p>Your account is made automatically when you place your first order. No separate sign-up needed.</p>
+          <ul class="auth-perks"><li>See every order and where it is</li><li>Faster checkout next time</li><li>Easy returns and help</li></ul>
+          <a class="btn ghost small" href="#/shop">Start shopping</a>
+        </div>
         <div class="hub">
           <a href="#/track"><strong>Track an order</strong><span>With your order number</span></a>
           <a href="#/wishlist"><strong>Saved items</strong><span>${state.wishlist.length} saved</span></a>
@@ -1075,12 +1128,12 @@
         <p class="small muted">${esc(o.createdAt)} · ${esc(o.payment)} · ${esc(o.paymentStatus)}</p>
         <p>${(o.items || []).map((it) => `${esc(it.name)} × ${it.qty}`).join('<br>')}</p>
         <div class="mo-foot"><strong>${money(o.total)}</strong>${o.courier && o.courier.tracking ? `<span class="small">Courier tracking: ${esc(o.courier.tracking)}</span>` : ''}</div>
-        <details><summary>Order progress</summary>${timelineHtml(o)}</details>
+        ${timelineHtml(o)}
       </article>`).join('')}</div>` : '<p class="empty">No orders yet. <a href="#/shop">Start shopping</a>.</p>'}
       <details class="acct-pw"><summary>Change password</summary>
         <form class="stack" data-form="cust-password">
-          <label>Current password <input name="old" type="password" required autocomplete="current-password"></label>
-          <label>New password <input name="new" type="password" minlength="6" required autocomplete="new-password"></label>
+          <label>Current password <span class="pw-wrap"><input name="old" type="password" autocomplete="current-password" required><button type="button" class="pw-eye" data-action="pw-toggle" aria-label="Show password">Show</button></span></label>
+          <label>New password <span class="pw-wrap"><input name="new" type="password" minlength="6" autocomplete="new-password" required placeholder="At least 6 characters"><button type="button" class="pw-eye" data-action="pw-toggle" aria-label="Show password">Show</button></span></label>
           <button class="btn small">Save new password</button>
         </form>
       </details>
@@ -1162,14 +1215,37 @@
 
   function policyPage(m) {
     const key = decodeURIComponent(m[1]);
+    const base = R.POLICIES[key];
+    if (!base) return notFound('That page is not available.');
+    const pol = Object.assign({}, base);
     if (key === 'returns') {
-      setMeta('Refund and returns policy | Relaxo', 'Refund and returns policy');
-      return `<h1>Refund and returns policy</h1>${esc(ST().returns.policy).split('\n\n').map((x) => `<p>${x}</p>`).join('')}`;
+      const r = ST().returns;
+      pol.title = 'Refund and returns policy';
+      pol.points = r.on ? [[`${r.days} day${r.days == 1 ? '' : 's'} to ask`, 'Ask for a return or exchange within this time after delivery.'], ['Damaged or wrong?', 'We replace it at no cost. Tell us the same day with photos.'], [`Refund as ${String(r.refund || 'store credit').toLowerCase()}`, 'Once we receive and check the item.']]
+        : [['Damaged or wrong?', 'We replace it at no cost. Tell us the same day with photos.']];
+      const text = String(r.policy || returnPolicyDraft(ST()));
+      const paras = text.split('\n\n').filter(Boolean);
+      const isDraft = text.trim() === returnPolicyDraft(Object.assign({}, ST(), { businessName: ST().businessName })).trim();
+      pol.sections = !r.on ? [{ h: 'Our policy', p: paras }]
+        : isDraft ? paras.map((t, i) => ({ h: ['When you can ask', 'Condition of the item', 'Damaged or wrong items', 'Return delivery', 'Refunds', 'Items that cannot be returned', 'How to start a return'][i] || 'More', p: [t] }))
+        : [{ h: 'Our returns policy', p: paras }];
+      if (!isDraft) pol.sections.push({ h: 'Start a return', p: ['Use the Returns page with your order number, or call or WhatsApp us. We reply within one working day.'] });
     }
-    const p = R.POLICIES[key];
-    if (!p) return notFound('That page is not available.');
-    setMeta(`${p.title} | Relaxo`, p.title);
-    return `<h1>${esc(p.title)}</h1>${p.body.map((b) => `<p>${esc(b)}</p>`).join('')}`;
+    setMeta(`${pol.title} | Relaxo`, pol.intro || pol.title);
+    const st = state.site;
+    const wa = (st.whatsapp || '').replace(/[^0-9]/g, '');
+    const slug = (h, i) => 'p' + (i + 1);
+    return `<article class="policy">
+      <header class="policy-head"><p class="policy-kicker">Policies</p><h1>${esc(pol.title)}</h1>${pol.intro ? `<p class="policy-intro">${esc(pol.intro)}</p>` : ''}${pol.updated ? `<p class="small muted">Last updated ${esc(pol.updated)}</p>` : ''}</header>
+      ${pol.points && pol.points.length ? `<div class="policy-points">${pol.points.map(([t, d]) => `<div><strong>${esc(t)}</strong><span>${esc(d)}</span></div>`).join('')}</div>` : ''}
+      <div class="policy-body">
+        ${pol.sections.length > 2 ? `<nav class="policy-toc" aria-label="On this page"><p>On this page</p>${pol.sections.map((x, i) => `<a href="#/policy/${key}" data-action="policy-jump" data-to="${slug(x.h, i)}">${esc(x.h)}</a>`).join('')}</nav>` : ''}
+        <div class="policy-text">${pol.sections.map((x, i) => `<section id="${slug(x.h, i)}"><h2><span>${String(i + 1).padStart(2, '0')}</span>${esc(x.h)}</h2>${x.p.map((t) => `<p>${esc(t)}</p>`).join('')}</section>`).join('')}
+          <aside class="policy-help"><strong>Questions?</strong><span>We are happy to help.</span><div>${st.phone ? `<a class="btn small" href="tel:${esc(st.phone.replace(/[^0-9+]/g, ''))}">Call ${esc(st.phone)}</a>` : ''}${wa ? `<a class="btn ghost small" href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">WhatsApp us</a>` : ''}</div></aside>
+        </div>
+      </div>
+      <nav class="policy-more">${[['shipping', 'Shipping and delivery'], ['returns', 'Refund and returns'], ['privacy', 'Privacy policy'], ['terms', 'Terms and conditions']].filter(([k]) => k !== key).map(([k, l]) => `<a href="#/policy/${k}">${l}</a>`).join('')}</nav>
+    </article>`;
   }
 
   function contactPage() {
@@ -1310,6 +1386,8 @@
   }
 
   const ACTIONS = {
+    'pw-toggle'(el) { const i = el.parentElement.querySelector('input'); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; el.textContent = show ? 'Hide' : 'Show'; el.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); },
+    'policy-jump'(el) { const t = document.getElementById(el.dataset.to); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
     'ps-close'() { closePaySheet(); },
     'ps-back'() { if (paySheet && !paySheet.busy) { paySheet.err = ''; paySheet.step = Math.max(1, paySheet.step - 1); drawPaySheet(); } },
     'ps-sent'() { if (paySheet) { paySheet.step = 3; drawPaySheet(); } },

@@ -486,9 +486,15 @@ Sample refill, refills, 390, 25</textarea></label>
           <label>Address <input name="address" value="${esc(st.address)}"></label>
           <label>Facebook page link <input name="facebook" type="url" value="${esc(st.facebook)}" placeholder="https://facebook.com/..."></label>
           <label>WhatsApp number <input name="whatsapp" type="tel" value="${esc(st.whatsapp)}" placeholder="8801XXXXXXXXX"></label>
-          <label>About text in footer <textarea name="about" rows="3">${esc(st.about)}</textarea></label>
+          <label>About text in footer <textarea name="about" rows="2" maxlength="140">${esc(st.about)}</textarea></label>
+          <p class="help">One short line looks best, about 10 to 15 words.</p>
           <button class="btn small">Save contact details</button>
         </form>
+      </section>
+
+      <section class="acard"><h2>Logos: payments and social</h2>
+        <p class="help">Payment logos show in the footer as "We accept" and under the Buy now button. WhatsApp and Facebook logos show on the footer buttons. Download the official logos from each company's brand or merchant page, then add them here. Until then, simple icons and the names in each brand colour are shown.</p>
+        <div class="paylogo-list">${[['bkash', 'bKash'], ['nagad', 'Nagad'], ['rocket', 'Rocket'], ['whatsapp', 'WhatsApp'], ['facebook', 'Facebook']].map(([k, l]) => { const src = (st.payLogos || {})[k]; return `<div class="paylogo-row"><span class="paylogo-prev">${src ? `<img src="${esc(src)}" alt="${l}">` : `<b class="pay-badge pay-${k}">${l}</b>`}</span><label class="btn ghost small upload">${src ? 'Change' : 'Add'} ${l} logo<input type="file" accept="image/*" data-a-change="paylogo" data-k="${k}" hidden></label>${src ? `<button type="button" class="link small" data-a="paylogo-del" data-k="${k}">Remove</button>` : ''}</div>`; }).join('')}</div>
       </section>
 
       <section class="acard"><h2>Live chat</h2>
@@ -1099,6 +1105,7 @@ Sample refill, refills, 390, 25</textarea></label>
 
   const savedFlash = (what) => { flashAdmin = `<p class="notice">${esc(what)} saved. <a href="#/" target="_blank" rel="noopener">View store</a></p>`; };
   const ACT = {
+    'paylogo-del'(el) { const m = Object.assign({}, S().site.payLogos); delete m[el.dataset.k]; S().site.payLogos = m; RL.save(); RL.render(); },
     reload() { location.reload(); },
     'cust-refresh'() { custCache = null; RL.render(); },
     'alerts-refresh'() { alertCache = null; RL.render(); },
@@ -1326,6 +1333,11 @@ Sample refill, refills, 390, 25</textarea></label>
       const v = el.value.trim();
       if (el.dataset.field === 'name' && !v) { el.value = c.name; return; }
       c[el.dataset.field] = v; RL.save(); RL.toast('Saved');
+    },
+    'paylogo'(el) {
+      const file = el.files && el.files[0]; if (!file) return;
+      resizeImage(file, 400).then((src) => RL.storeImage(src, 'logos')).then((src) => { S().site.payLogos = Object.assign({}, S().site.payLogos, { [el.dataset.k]: src }); RL.save(); savedFlash('Payment logo'); RL.render(); })
+        .catch(() => { flashAdmin = '<p class="notice bad">That file could not be read. Choose a PNG or JPG.</p>'; RL.render(); });
     },
     'cat-image'(el) {
       const file = el.files && el.files[0];

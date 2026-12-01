@@ -96,29 +96,51 @@
   ];
 
   const POLICIES = {
-    shipping: { title: 'Shipping and delivery', body: [
-      'We deliver all over Bangladesh through our courier partners. Orders inside Dhaka usually arrive in about 1 day, and orders outside Dhaka in 2 to 3 days.',
-      'Delivery charges, if any, are shown at checkout before you place the order. When a free delivery offer is running, it is shown on the site and applied automatically.',
-      'Our team calls to confirm each order before it is sent. Please keep your phone on so the rider can reach you.',
-      'Check the parcel in front of the rider. If anything is damaged or wrong, tell us on the same day with photos and we will replace it.',
-    ] },
-    returns: { title: 'Returns and exchanges', body: ['See the refund and returns policy.'] },
-    privacy: { title: 'Privacy policy', body: [
-      'We collect only what we need to deliver your order and support you: your name, mobile number, delivery address, email if you give it, and the messages you send us.',
-      'We use these details to process and deliver orders, verify payments, answer questions and send updates about your order. We do not sell your information.',
-      'We share delivery details only with our courier partner, and payment details only as needed to confirm your payment.',
-      'Your saved items and cart are kept in your own browser. You can clear them any time by clearing your browser data.',
-      'To see, correct or delete the information we hold about you, contact us by phone, WhatsApp or email.',
-    ] },
-    terms: { title: 'Terms and conditions', body: [
-      'By placing an order on this website you agree to these terms.',
-      'Prices are in Bangladeshi Taka and include VAT where it applies. We may change prices at any time, but the price you see at checkout is the price you pay.',
-      'An order is confirmed after our team calls or messages you. We may cancel an order if a product is out of stock, the price was shown in error, or we cannot verify the order or payment. Any payment made for a cancelled order is returned in full.',
-      'For bKash, Nagad or Rocket payments, the order is processed after we verify your transaction ID.',
-      'Product photos are as accurate as possible, but colour and texture can look slightly different on different screens.',
-      'Returns and exchanges follow our refund and returns policy.',
-    ] },
+    shipping: {
+      title: 'Shipping and delivery', updated: '2 December 2026',
+      intro: 'How we deliver your bean bag, how long it takes and what to do when it arrives.',
+      points: [['All over Bangladesh', 'We deliver to every district through trusted courier partners.'], ['1 to 3 days', 'About 1 day inside Dhaka and 2 to 3 days outside Dhaka.'], ['Check before you accept', 'Open and check the parcel in front of the rider.']],
+      sections: [
+        { h: 'Where we deliver', p: ['We deliver to home and office addresses in all 64 districts of Bangladesh. Please give a full address with house, road, area, thana and district, and a mobile number that is switched on.'] },
+        { h: 'Delivery time', p: ['Orders inside Dhaka usually arrive within 1 working day of confirmation. Orders outside Dhaka usually arrive within 2 to 3 working days.', 'Busy sale periods, public holidays, bad weather or strikes can add a day or two. We will tell you if your order is delayed.'] },
+        { h: 'Delivery charge', p: ['The delivery charge, if any, is shown at checkout before you place the order, and is included in the total you pay. When a free delivery offer is running, it is applied automatically.'] },
+        { h: 'Order confirmation', p: ['After you order, our team calls or messages you to confirm the order and address. For bKash, Nagad or Rocket payments, your order is confirmed once the payment is verified.', 'If we cannot reach you after two tries, we may hold the order until we hear from you.'] },
+        { h: 'When your parcel arrives', p: ['Please open and check the parcel in front of the rider. If anything is damaged, missing or not what you ordered, tell the rider and contact us the same day with photos. We will arrange a replacement at no cost.', 'Bean bags are packed compressed. Shake and fluff the bag for a few minutes and give it a few hours to reach its full shape.'] },
+        { h: 'Tracking your order', p: ['You can see your order status any time on the Track order page with your order number and mobile number, or in My account. When your order is handed to the courier, you will see the courier tracking code there.'] },
+      ],
+    },
+    returns: { title: 'Refund and returns policy', updated: '2 December 2026', intro: 'What you can return or exchange, and how to ask.', points: [], sections: [] },
+    privacy: {
+      title: 'Privacy policy', updated: '2 December 2026',
+      intro: 'What information we collect when you shop with us, why we need it, and how we keep it safe.',
+      points: [['Only what we need', 'Your name, number, address and order details.'], ['Never sold', 'We do not sell or rent your information to anyone.'], ['Your choice', 'Ask us any time to see, correct or delete your details.']],
+      sections: [
+        { h: 'Information we collect', p: ['When you order or create an account, we collect your name, mobile number, delivery address, email address (if you give one), the items you order and how you pay. For bKash, Nagad or Rocket payments we also keep the number you paid from and the transaction ID.', 'When you use live chat or the contact form, we keep your messages so we can reply.', 'Your cart and saved items are kept in your own browser on your device.'] },
+        { h: 'How we use it', p: ['To process, confirm and deliver your orders; to verify payments; to answer your questions; and to send you updates about your order by phone, SMS, WhatsApp or email.', 'We may also use order totals and counts, without names, to understand which products sell best.'] },
+        { h: 'Who we share it with', p: ['We share your name, number, address and the cash amount to collect only with the courier who delivers your order. We do not share your information with anyone else unless the law requires it.'] },
+        { h: 'Your account and password', p: ['Your account uses your mobile number and a password you choose. Passwords are stored in a scrambled form that our staff cannot read. Keep your password private, and never share a bKash, Nagad or Rocket PIN or OTP with anyone, including us.'] },
+        { h: 'How long we keep it', p: ['We keep order records for as long as needed for delivery, returns, warranty and our accounts. You can ask us to delete your account at any time; we will keep only what the law requires.'] },
+        { h: 'Your rights', p: ['You can ask to see the information we hold about you, to correct it, or to delete it. Contact us by phone, WhatsApp or email and we will help within a few working days.'] },
+        { h: 'Changes to this policy', p: ['If we change this policy, we will update the date at the top of this page.'] },
+      ],
+    },
+    terms: {
+      title: 'Terms and conditions', updated: '2 December 2026',
+      intro: 'The simple rules for buying from our website. By placing an order, you agree to them.',
+      points: [['Fair prices', 'The price at checkout is the price you pay.'], ['Confirmed orders', 'We call or message you before sending your order.'], ['Help when needed', 'Damaged or wrong items are replaced.']],
+      sections: [
+        { h: 'About these terms', p: ['These terms apply to every order placed on this website. Please read them together with our shipping, returns and privacy policies.'] },
+        { h: 'Prices and payment', p: ['All prices are in Bangladeshi Taka (Tk) and include VAT where it applies. Prices and offers can change at any time, but the total shown at checkout is the amount you pay.', 'You can pay cash on delivery, or by bKash, Nagad or Rocket using Send Money to our number. For these payments, your order is processed after we verify your transaction ID.'] },
+        { h: 'Orders and confirmation', p: ['After you place an order, we call or message you to confirm it. We may cancel an order if a product is out of stock, a price was shown by mistake, the address cannot be reached, or the order or payment cannot be verified. If you have already paid for a cancelled order, we return the full amount.'] },
+        { h: 'Products and photos', p: ['We show products as accurately as we can. Colours and textures can look slightly different on different screens, and sizes may vary by a small amount because bean bags are hand-filled.'] },
+        { h: 'Delivery', p: ['Delivery times are estimates. Please check your parcel in front of the rider and report any damage or wrong items on the same day.'] },
+        { h: 'Returns and refunds', p: ['Returns and exchanges follow our refund and returns policy, which you can read from the link at the bottom of every page.'] },
+        { h: 'Your account', p: ['You are responsible for keeping your account password private. Contact us straight away if you think someone else has used your account.'] },
+        { h: 'Contact', p: ['For any question about an order or these terms, contact us using the details below. These terms follow the laws of Bangladesh.'] },
+      ],
+    },
   };
+
 
 
   const iso = (day) => new Date(Date.UTC(2026, 10, day)).toISOString().slice(0, 10);
