@@ -29,8 +29,8 @@
   ];
   function defaultSite() {
     return {
-      offer: 'Free delivery inside Dhaka (sample offer)', note: 'Demo store: no real orders',
-      about: 'Comfort is not a luxury. Relaxo bean bags are made for long evenings, reading corners and family rooms. Sample text until the owner approves copy.',
+      offer: '', note: '',
+      about: 'Comfort is not a luxury. Relaxo bean bags are made for long evenings, reading corners and family rooms.',
       address: 'Malancho, Keraniganj, Dhaka', phone: '01873990004', email: 'relaxobeanbag@gmail.com', facebook: 'https://www.facebook.com/share/1DvjqELtTZ/', whatsapp: '8801873990004',
       slides: JSON.parse(JSON.stringify(DEFAULT_SLIDES)),
       show: { categories: true, best: true, all: true, trust: true, business: true },
@@ -134,6 +134,7 @@
   /* ---------- catalog and cart helpers ---------- */
   const productBySlug = (slug) => state.products.find((p) => p.slug === slug);
   const productById = (id) => state.products.find((p) => p.id === id);
+  const buyVariant = (p) => p.variants.find((v) => v.stock > 0) || p.variants[0];
   const stockOf = (p) => p.variants.reduce((a, v) => a + v.stock, 0);
   const variantOf = (p, vid) => p.variants.find((v) => v.id === vid) || p.variants[0];
   const catName = (slug) => (state.categories.find((c) => c.slug === slug) || { name: 'All products' }).name;
@@ -160,6 +161,9 @@
     render();
   }
 
+  function cartSubtotal() {
+    return state.cart.reduce((a, l) => { const p = productById(l.productId); return a + (p ? unitPrice(p, l.qty) * l.qty : 0); }, 0);
+  }
   function cartLines() {
     const source = state.buyNow ? [state.buyNow] : state.cart;
     return source.map((l) => {
@@ -429,25 +433,31 @@
         </div>
       </div>
     </header>
+    ${/^#\/(cart|checkout)/.test(location.hash) ? '' : `<a class="mini-cart" href="#/cart" aria-label="Cart: ${count} item${count === 1 ? '' : 's'}, ${money(cartSubtotal())}">
+      <span class="mc-top">${ICON.bag}<span>${count} item${count === 1 ? '' : 's'}</span></span>
+      <span class="mc-total">${money(cartSubtotal())}</span>
+    </a>`}
     <div id="menu" class="drawer-layer" hidden>
       <div class="drawer-bg" data-action="menu"></div>
       <aside class="drawer" aria-label="Site menu">
         <div class="drawer-top"><button class="link" type="button" data-action="menu">✕ Close</button></div>
         <form class="drawer-search" data-form="header-search" role="search"><label class="sr" for="q-drawer">Search products</label><input id="q-drawer" name="q" type="search" placeholder="Search for products"><button aria-label="Search">${ICON.search}</button></form>
-        <div class="drawer-tabs" role="tablist">
-          <button type="button" role="tab" class="on" data-action="drawer-tab" data-tab="cats">Categories</button>
-          <button type="button" role="tab" data-action="drawer-tab" data-tab="links">Menu</button>
-        </div>
-        <div class="drawer-pane" data-pane="cats">
-          ${cats.map((c) => `<a href="#/shop?cat=${c.slug}">${esc(c.name)}</a>`).join('')}
-          ${ROOMS.filter((r) => r.tag).map((r) => `<a href="#/shop?tag=${r.tag}">${esc(r.label)}</a>`).join('')}
-        </div>
-        <div class="drawer-pane" data-pane="links" hidden>
-          <a href="#/">Home</a><a href="#/shop">Shop</a><a href="#/bundles">Bundles</a><a href="#/gift-cards">Gift cards</a>
-          <a href="#/compare">Compare (${state.compare.length})</a><a href="#/business">Business accounts</a>
-          <a href="#/track">Track an order</a><a href="#/returns">Returns</a><a href="#/contact">Contact us</a><a href="#/account">My account</a>
+        <nav class="drawer-links" aria-label="Menu">
+          <a href="#/">Home</a>
+          <a href="#/shop">Shop all products</a>
+          <details class="drawer-cats">
+            <summary>Categories</summary>
+            <div>${cats.map((c) => `<a href="#/shop?cat=${c.slug}">${esc(c.name)}</a>`).join('')}</div>
+          </details>
+          <a href="#/bundles">Bundles</a>
+          ${ST().gift.on ? '<a href="#/gift-cards">Gift cards</a>' : ''}
+          ${ST().wholesale.on ? '<a href="#/business">Business and wholesale</a>' : ''}
+          <a href="#/track">Track your order</a>
+          <a href="#/returns">Returns and exchanges</a>
+          <a href="#/contact">Contact us</a>
+          <a href="#/wishlist">Saved items</a>
           ${deferredInstall ? '<button class="link" type="button" data-action="install">Install app</button>' : ''}
-        </div>
+        </nav>
       </aside>
     </div>`;
   }
@@ -459,9 +469,9 @@
       <div><h2>Contact us</h2>${st.address ? `<p>${esc(st.address)}</p>` : ''}${st.phone ? `<p><a href="tel:${esc(st.phone.replace(/[^0-9+]/g, ''))}">${esc(st.phone)}</a></p>` : ''}${st.email ? `<p><a href="mailto:${esc(st.email)}">${esc(st.email)}</a></p>` : ''}
         ${st.facebook ? `<a href="${esc(st.facebook)}" rel="noopener" target="_blank">Facebook</a>` : ''}${st.whatsapp ? `<a href="https://wa.me/${esc(st.whatsapp.replace(/[^0-9]/g, ''))}" rel="noopener" target="_blank">WhatsApp</a>` : ''}</div>
       <div><h2>Menu</h2><a href="#/">Home</a><a href="#/shop">Shop</a><a href="#/bundles">Bundles</a><a href="#/contact">Contact us</a></div>
-      <div><h2>Important links</h2><a href="#/track">Track order</a><a href="#/policy/privacy">Privacy policy</a><a href="#/policy/returns">Refund and returns policy</a><a href="#/policy/terms">Terms and conditions</a><a href="#/admin">Staff admin (demo)</a></div>
+      <div><h2>Important links</h2><a href="#/track">Track order</a><a href="#/policy/shipping">Shipping and delivery</a><a href="#/policy/privacy">Privacy policy</a><a href="#/policy/returns">Refund and returns policy</a><a href="#/policy/terms">Terms and conditions</a><a href="#/admin">Staff login</a></div>
     </div>
-    <p class="copy">© 2026 Relaxo Bean Bag. Sample store. Contact details and policies are placeholders.</p>`;
+    <p class="copy">© ${new Date().getFullYear()} ${esc(ST().businessName || 'Relaxo Bean Bag')}. All rights reserved.</p>`;
   }
 
   const photo = (src, alt) => `<img class="photo" src="${esc(src)}" alt="${esc(alt)}" loading="lazy">`;
@@ -471,36 +481,35 @@
   function card(p) {
     const stock = stockOf(p);
     const out = stock <= 0;
-    const multi = p.variants.length > 1;
+    const pick = buyVariant(p);
     const wish = state.wishlist.includes(p.id);
     const off = p.compareAt ? Math.round((1 - p.price / p.compareAt) * 100) : 0;
     return `<article class="card">
       <a class="card-img" href="#/product/${p.slug}" aria-label="${esc(p.name)}">
-        ${productPic(p, p.variants[(parseInt(p.id.slice(1), 10) || 0) % p.variants.length].hex)}
+        ${productPic(p)}
         <span class="tags">${off ? `<span class="badge">-${off}%</span>` : ''}${p.bestSeller ? '<span class="hot">HOT</span>' : ''}${out ? '<span class="sold">SOLD OUT</span>' : ''}</span>
       </a>
       <button class="heart" data-action="wish" data-pid="${p.id}" aria-pressed="${wish}" aria-label="${wish ? 'Remove from saved' : 'Save'}">${wish ? ICON.heartFull : ICON.heart}</button>
       <h3><a href="#/product/${p.slug}">${esc(p.name)}</a></h3>
       <p class="price">${p.compareAt ? `<s>${money(p.compareAt)}</s> ` : ''}<span>${money(p.price)}</span></p>
       ${out ? `<a class="btn cta ghost" href="#/product/${p.slug}">Read more</a>`
-        : multi ? `<a class="btn cta" href="#/product/${p.slug}">Select options</a>`
-        : `<button class="btn cta" data-action="add" data-pid="${p.id}" data-vid="${p.variants[0].id}">Add to cart</button>`}
+        : `<button class="btn cta" data-action="add" data-pid="${p.id}" data-vid="${pick.id}">Add to cart</button>`}
     </article>`;
   }
 
   const grid = (list) => `<div class="grid">${list.map(card).join('')}</div>`;
   const rowItem = (p) => `<div class="row-item">
       <a class="thumb" href="#/product/${p.slug}" aria-label="${esc(p.name)}">${artFor(p)}</a>
-      <div><h3><a href="#/product/${p.slug}">${esc(p.name)}</a></h3><p class="meta">${esc(catName(p.category))}${p.variants.length > 1 ? ' · ' + p.variants.length + ' colours' : ''}</p></div>
+      <div><h3><a href="#/product/${p.slug}">${esc(p.name)}</a></h3><p class="meta">${esc(catName(p.category))}</p></div>
       <p class="price">${money(p.price)}${p.compareAt ? `<s>${money(p.compareAt)}</s>` : ''}</p>
-      <div class="go">${p.variants.length > 1 ? `<a class="btn small ghost" href="#/product/${p.slug}">Choose</a>` : `<button class="btn small" data-action="add" data-pid="${p.id}" data-vid="${p.variants[0].id}" ${stockOf(p) <= 0 ? 'disabled' : ''}>Add</button>`}</div>
+      <div class="go"><button class="btn small" data-action="add" data-pid="${p.id}" data-vid="${buyVariant(p).id}" ${stockOf(p) <= 0 ? 'disabled' : ''}>Add</button></div>
     </div>`;
 
   const SLIDE_COLORS = { classic: ['#2C3E6B', '#F2A93B', '#3E6B5C'], gaming: ['#3A3D45', '#1D2B4F', '#B5462F'], lounge: ['#1D2B4F', '#E7DCC6', '#3E6B5C'], reading: ['#3E6B5C', '#E7DCC6', '#7A4E3A'], kids: ['#E0A030', '#3E6B5C', '#B5462F'], office: ['#6B7A8F', '#1D2B4F', '#E7DCC6'] };
   function textOn(hex) {
     const n = parseInt(String(hex || '#000000').slice(1), 16);
     const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
-    return lum > 0.6 ? { fg: '#141A2A', ac: '#1D2B4F' } : { fg: '#F6F4EE', ac: '#F2A93B' };
+    return lum > 0.6 ? { fg: '#141A2A', ac: '#1D2B4F' } : { fg: '#FBF6F0', ac: '#F2A93B' };
   }
   let slideTimer = null;
   function startSlider() {
@@ -530,10 +539,10 @@
   }
 
   function home() {
-    setMeta('Relaxo bean bags', 'Bean bags, covers, refills and bundles. Sample demo store.');
+    setMeta('Relaxo Bean Bag', 'Bean bags, covers, refills and bundles, delivered across Bangladesh.');
     const tab = hashParams().get('tab') || 'new';
     const best = state.products.filter((p) => p.bestSeller || p.compareAt).slice(0, 10);
-    const tabList = tab === 'popular' ? [...state.products].sort((a, b) => (b.reviewCount || 0) - (a.reviewCount || 0)).slice(0, 8) : state.products.filter((p, k) => (p.category === 'bean-bags' && k % 4 === 2) || p.category === 'bundles').slice(0, 8);
+    const tabList = tab === 'popular' ? [...state.products].sort((a, b) => (b.reviewCount || 0) - (a.reviewCount || 0)).slice(0, 8) : [...state.products].reverse().slice(0, 8);
     const reviews = state.reviews.filter((r) => r.status === 'approved').slice(0, 6);
     const catTiles = [
       ...state.categories.filter((c) => c.slug !== 'bean-bags' || c.image).map((c) => ({ c, name: c.name, link: `#/shop?cat=${c.slug}`, kind: { covers: 'cover', refills: 'refill', accessories: 'accessory', bundles: 'bundle' }[c.slug] || 'classic', hex: { covers: '#2C3E6B', refills: '#F2A93B', accessories: '#B5462F', bundles: '#3E6B5C' }[c.slug] || '#1D2B4F' })),
@@ -542,7 +551,7 @@
     const SLIDES = state.site.slides.length ? state.site.slides : DEFAULT_SLIDES;
     const show = state.site.show;
     return `<section class="slider" aria-roledescription="carousel" aria-label="Offers">
-      ${SLIDES.map((sl, k) => { const tc = sl.image ? { fg: '#FFFFFF', ac: '#F2A93B' } : textOn(sl.bg); return `<div class="slide${sl.image ? ' has-photo' : ''}" style="--bg:${esc(sl.bg)};--fg:${tc.fg};--ac:${tc.ac}${sl.image ? `;background-image:url('${esc(sl.image)}')` : ''}" role="group" aria-roledescription="slide" aria-label="${k + 1} of ${SLIDES.length}">
+      ${SLIDES.map((sl, k) => { const tc = sl.image ? { fg: '#FBF6F0', ac: '#F2A93B' } : textOn(sl.bg); return `<div class="slide${sl.image ? ' has-photo' : ''}" style="--bg:${esc(sl.bg)};--fg:${tc.fg};--ac:${tc.ac}${sl.image ? `;background-image:url('${esc(sl.image)}')` : ''}" role="group" aria-roledescription="slide" aria-label="${k + 1} of ${SLIDES.length}">
         <div class="slide-copy">
           ${sl.kicker ? `<p class="slide-kicker">${esc(sl.kicker)}</p>` : ''}
           <h2>${esc(sl.title)}</h2>
@@ -556,19 +565,18 @@
       <div class="dots">${SLIDES.map((_, k) => `<button data-action="slide-to" data-i="${k}" aria-label="Show slide ${k + 1}"></button>`).join('')}</div>
     </section>
 
-    ${show.categories ? `<section class="section">
-      <p class="eyebrow-c">See our collection</p>
-      <h2 class="centre">Top visited categories</h2>
-      <div class="cat-tiles">${catTiles.map((c) => `<a href="${c.link}"><span class="cat-img">${catPic(c.c, c.kind, c.hex)}</span><strong>${esc(c.name)}</strong></a>`).join('')}</div>
+    ${show.categories && catTiles.length ? `<section class="cat-strip" aria-label="Shop by category">
+      <div class="sec-head"><h2>Shop by category</h2><a href="#/shop">View all</a></div>
+      <div class="marquee"><div class="marquee-track">${[0, 1].map((dup) => catTiles.map((c) => `<a href="${c.link}"${dup ? ' aria-hidden="true" tabindex="-1"' : ''}><span class="cat-img">${catPic(c.c, c.kind, c.hex)}</span><strong>${esc(c.name)}</strong></a>`).join('')).join('')}</div></div>
     </section>` : ''}
 
     ${show.best && best.length ? `<section class="section">
-      <div class="sec-head"><h2>Best selling products</h2><a href="#/shop?sort=best">View all</a></div>
+      <div class="sec-head"><h2>Best sellers</h2><a href="#/shop?sort=best">View all</a></div>
       <div class="rail">${best.map(card).join('')}</div>
     </section>` : ''}
 
     ${show.all ? `<section class="section">
-      <h2 class="centre">All products</h2>
+      <div class="sec-head centre-head"><h2>All products</h2></div>
       <div class="tabs" role="tablist">
         <a role="tab" href="#/?tab=new" class="${tab !== 'popular' ? 'on' : ''}">New arrivals</a>
         <a role="tab" href="#/?tab=popular" class="${tab === 'popular' ? 'on' : ''}">Popular products</a>
@@ -576,14 +584,13 @@
       ${tabList.length ? grid(tabList) + '<p class="centre-link"><a class="btn ghost" href="#/shop">See all products</a></p>' : `<p class="empty centre">New products are coming soon. Message us on <a href="https://wa.me/${esc(state.site.whatsapp || '')}">WhatsApp</a> or use Live chat to order now.</p>`}
     </section>` : ''}
 
-    ${show.trust ? `<section class="section trust">
-      <h2 class="centre">Customers trust us</h2>
-      <p class="eyebrow-c">Sample reviews. Real reviews appear after the owner approves them.</p>
-      ${reviews.length ? `<div class="rail quotes">${reviews.map((r) => `<figure class="quote"><p class="stars" aria-label="${r.rating} out of 5">${starText(r.rating)}</p><p>${esc(r.text)}</p><footer>${esc(r.author)}</footer></figure>`).join('')}</div>` : '<p class="muted centre">No approved reviews yet.</p>'}
+    ${show.trust && reviews.length ? `<section class="section trust">
+      <div class="sec-head centre-head"><h2>What our customers say</h2></div>
+      <div class="rail quotes">${reviews.map((r) => `<figure class="quote"><p class="stars" aria-label="${r.rating} out of 5">${starText(r.rating)}</p><p>${esc(r.text)}</p><footer>${esc(r.author)}</footer></figure>`).join('')}</div>
     </section>` : ''}
 
-    ${show.business ? `<section class="band">
-      <div><h2>Buying for a shop or office?</h2><p>Business accounts get wholesale pricing from 10 units. Terms are placeholders.</p></div>
+    ${show.business && ST().wholesale.on ? `<section class="band">
+      <div><h2>Buying for a shop or office?</h2><p>Business accounts get ${ST().wholesale.pct}% off when ordering ${ST().wholesale.minQty} or more of an item.</p></div>
       <a class="btn" href="#/business">Apply for business</a>
     </section>` : ''}`;
   }
@@ -624,7 +631,7 @@
 
   function productPage(m) {
     const p = productBySlug(decodeURIComponent(m[1]));
-    if (!p) return notFound('That product is not in the sample catalog.');
+    if (!p) return notFound('This product is no longer available.');
     track('view_item', { productId: p.id });
     setMeta(`${p.name} | Relaxo`, p.description);
     const reviews = reviewsFor(p.id);
@@ -639,22 +646,25 @@
       <div class="pdp-media"><div class="pdp-img">${productPic(p)}</div>${p.images && p.images.length > 1 ? `<div class="thumbs">${p.images.map((src, k) => `<button type="button" data-action="pdp-photo" data-src="${esc(src)}" aria-label="Photo ${k + 1}">${photo(src, p.name + ' photo ' + (k + 1))}</button>`).join('')}</div>` : ''}</div>
       <div class="pdp-info">
         <h1>${esc(p.name)}</h1>
-        <p class="price">${money(p.price)}${p.compareAt ? ` <s>${money(p.compareAt)}</s>` : ''}</p>
-        <p class="muted">${p.reviewCount ? '★ ' + p.rating.toFixed(1) + ' · ' : ''}${reviews.length} approved review${reviews.length === 1 ? '' : 's'}</p>
-        <p>${esc(p.description)}</p>
+        <p class="price">${money(p.price)}${p.compareAt ? ` <s>${money(p.compareAt)}</s> <span class="save">Save ${money(p.compareAt - p.price)}</span>` : ''}</p>
+        ${reviews.length ? `<p class="muted small">★ ${(reviews.reduce((a, r) => a + r.rating, 0) / reviews.length).toFixed(1)} · ${reviews.length} review${reviews.length === 1 ? '' : 's'}</p>` : ''}
+        <p class="stock-line ${stock > 0 ? (stock <= 5 ? 'low' : 'ok') : 'out'}">${stock > 0 ? (stock <= 5 ? `Only ${stock} left` : 'In stock') : 'Out of stock'}${ST().freeAll ? ' · Free delivery all over Bangladesh' : ''}</p>
+        ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ''}
         ${bundleParts.length ? `<p class="small"><strong>Includes:</strong></p><ul class="plain">${bundleParts.map((x) => `<li><a href="#/product/${x.slug}">${esc(x.name)}</a></li>`).join('')}</ul>` : ''}
-        ${p.variants.length > 1 ? `<fieldset class="variants"><legend>Colour</legend>${p.variants.map((v, i) => `<label class="swatch"><input type="radio" name="variant" value="${v.id}" ${i === 0 ? 'checked' : ''} ${v.stock <= 0 ? 'disabled' : ''}><span class="chip" style="background:${v.hex}"></span>${esc(v.label)}${v.stock <= 0 ? ' (out of stock)' : ''}</label>`).join('')}</fieldset>` : ''}
         <div class="buy">
-          <label>Quantity <input id="qty" type="number" min="1" max="99" value="1"></label>
-          <button class="btn" data-action="add" data-pid="${p.id}" ${stock > 0 ? '' : 'disabled'}>${stock > 0 ? 'Add to cart' : 'Out of stock'}</button>
-          <button class="btn buy-now" data-action="buyNow" data-pid="${p.id}" ${stock > 0 ? '' : 'disabled'}>Buy now</button>
+          <div class="stepper" role="group" aria-label="Quantity">
+            <button type="button" data-action="step" data-d="-1" aria-label="One less">−</button>
+            <input id="qty" type="number" min="1" max="${Math.max(1, Math.min(99, stock))}" value="1" inputmode="numeric" aria-label="Quantity">
+            <button type="button" data-action="step" data-d="1" aria-label="One more">+</button>
+          </div>
+          <button class="btn add-btn" data-action="add" data-pid="${p.id}" data-vid="${buyVariant(p).id}" ${stock > 0 ? '' : 'disabled'}>${stock > 0 ? 'Add to cart' : 'Out of stock'}</button>
+          <button class="btn buy-now" data-action="buyNow" data-pid="${p.id}" data-vid="${buyVariant(p).id}" ${stock > 0 ? '' : 'disabled'}>Buy now</button>
         </div>
         ${isBusiness() ? `<p class="small muted">Business pricing: ${ST().wholesale.pct}% off from ${ST().wholesale.minQty} units.</p>` : ''}
         <div class="row-actions">
           <button class="link" data-action="wish" data-pid="${p.id}">${state.wishlist.includes(p.id) ? 'Saved to wishlist' : 'Save to wishlist'}</button>
           <label class="chk"><input type="checkbox" data-action="compare" data-pid="${p.id}" ${state.compare.includes(p.id) ? 'checked' : ''}> Compare</label>
         </div>
-        <p class="small muted">${stock} in stock across all options.</p>
       </div>
     </div>
     <section class="section">
@@ -686,7 +696,7 @@
       <table class="cart-table">
         <thead><tr><th scope="col">Item</th><th scope="col">Price</th><th scope="col">Quantity</th><th scope="col">Total</th><th scope="col"><span class="sr">Remove</span></th></tr></thead>
         <tbody>${lines.map((x) => `<tr>
-          <td><a href="#/product/${x.p.slug}">${esc(x.p.name)}</a><br><span class="small muted">${esc(x.v.label)}${x.unit < x.p.price ? ' · business price' : ''}</span></td>
+          <td><a href="#/product/${x.p.slug}">${esc(x.p.name)}</a><br><span class="small muted">${x.v.label === 'Standard' ? '' : esc(x.v.label)}${x.unit < x.p.price ? ' business price' : ''}</span></td>
           <td>${money(x.unit)}</td>
           <td><div class="qty"><button data-action="qty" data-key="${x.v.id}" data-d="-1" aria-label="Decrease quantity">−</button><span>${x.l.qty}</span><button data-action="qty" data-key="${x.v.id}" data-d="1" aria-label="Increase quantity">+</button></div></td>
           <td>${money(x.total)}</td>
@@ -836,8 +846,8 @@
         <label>Reason <textarea name="reason" rows="3" required></textarea></label>
         <button class="btn small">Send request</button>
       </form>
-      <h2 class="section">Requests in this demo</h2>
-      ${state.returns.length ? `<table class="cart-table"><thead><tr><th scope="col">Request</th><th scope="col">Order</th><th scope="col">Type</th><th scope="col">Status</th></tr></thead><tbody>${state.returns.map((r) => `<tr><td>${r.id}</td><td>${esc(r.orderId)}</td><td>${esc(r.type)}</td><td>${esc(r.status)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No requests yet.</p>'}`;
+      ${state.returns.length ? '<h2 class="section">Your requests</h2>' : ''}
+      ${state.returns.length ? `<table class="cart-table"><thead><tr><th scope="col">Request</th><th scope="col">Order</th><th scope="col">Type</th><th scope="col">Status</th></tr></thead><tbody>${state.returns.map((r) => `<tr><td>${r.id}</td><td>${esc(r.orderId)}</td><td>${esc(r.type)}</td><td>${esc(r.status)}</td></tr>`).join('')}</tbody></table>` : ''}`;
   }
 
   function wishlistPage() {
@@ -864,6 +874,17 @@
 
   function accountPage() {
     const a = state.account;
+    if (BE) {
+      setMeta('My account | Relaxo', 'Track orders, saved items and returns.');
+      return `<h1>My account</h1>
+        <p class="muted">No password needed. Use your order number and mobile number to see any order.</p>
+        <div class="hub">
+          <a href="#/track"><strong>Track an order</strong><span>See where your order is</span></a>
+          <a href="#/wishlist"><strong>Saved items</strong><span>${state.wishlist.length} saved</span></a>
+          <a href="#/returns"><strong>Returns and exchanges</strong><span>Start a request</span></a>
+          <a href="#/contact"><strong>Contact us</strong><span>Phone, WhatsApp, email</span></a>
+        </div>`;
+    }
     if (!a.loggedIn) {
       setMeta('Account | Relaxo', 'Sign in to see orders and points.');
       return `<h1>Sign in</h1>
@@ -891,14 +912,14 @@
     setMeta('Gift cards | Relaxo', 'Buy a gift card or check its balance.');
     if (!ST().gift.on) return '<h1>Gift cards</h1><p class="empty">Gift cards are not available right now.</p>';
     return `<h1>Gift cards</h1>
-      <p class="muted">Sample gift cards. Real card sales and balances need the owner’s payment setup.</p>
+      <p class="muted">A Relaxo gift card is the easiest present for a new home. Choose an amount and we will call you to take payment and send the code.</p>
       <div class="two">
         <form class="stack" data-form="buy-gift">
           <h2>Buy a gift card</h2>
           <label>Amount <select name="amount">${ST().gift.amounts.map((n) => `<option value="${n}">${money(n)}</option>`).join('')}</select></label>
           <label>Recipient name <input name="to" autocomplete="off"></label>
           <label>Message <textarea name="message" rows="2"></textarea></label>
-          <button class="btn small">Create gift card (demo)</button>
+          <button class="btn small">${BE ? 'Request gift card' : 'Create gift card'}</button>
         </form>
         <form class="stack" data-form="check-gift">
           <h2>Check balance</h2>
@@ -917,7 +938,7 @@
       ${status}
       <form class="stack" data-form="b2b-apply">
         <label>Company name <input name="company" required></label>
-        <label>Trade licence number <input name="licence" placeholder="Placeholder; enter the owner’s number"></label>
+        <label>Trade licence number <input name="licence" autocomplete="off"></label>
         <label>Contact name <input name="contact" required autocomplete="name"></label>
         <label>Email <input name="email" type="email" required autocomplete="email"></label>
         <label>Expected monthly units <select name="volume"><option>10–50</option><option>51–200</option><option>200+</option></select></label>
@@ -943,27 +964,30 @@
     const p = R.POLICIES[key];
     if (!p) return notFound('That page is not available.');
     setMeta(`${p.title} | Relaxo`, p.title);
-    return `<h1>${esc(p.title)}</h1><div class="notice">DRAFT: placeholder text for owner review.</div>${p.body.map((b) => `<p>${esc(b)}</p>`).join('')}`;
+    return `<h1>${esc(p.title)}</h1>${p.body.map((b) => `<p>${esc(b)}</p>`).join('')}`;
   }
 
   function contactPage() {
-    setMeta('Contact and support | Relaxo', 'Contact the store and send a support message.');
-    return `<h1>Contact and support</h1>
-      <p class="muted">Sample details. Replace with the owner’s real phone, email, address and hours.</p>
-      <div class="two">
-        <div>
-          <h2>Reach us</h2>
-          <ul class="plain"><li>Phone: placeholder</li><li>Email: placeholder@example.com</li><li>Address: placeholder, Dhaka</li><li>Hours: placeholder</li></ul>
-          <h2>Follow</h2>
-          <ul class="plain"><li>Facebook: placeholder link</li><li>YouTube: placeholder link</li><li>Instagram: placeholder link</li></ul>
+    setMeta('Contact us | Relaxo', 'Call, message or visit Relaxo Bean Bag.');
+    const st = state.site;
+    const tel = (st.phone || '').replace(/[^0-9+]/g, '');
+    const wa = (st.whatsapp || '').replace(/[^0-9]/g, '');
+    return `<h1>Contact us</h1>
+      <p class="muted">Questions about a bean bag, an order or a delivery? We reply fastest on WhatsApp and Live chat.</p>
+      <div class="two contact-grid">
+        <div class="contact-list">
+          ${st.phone ? `<p><span>Phone</span><a href="tel:${esc(tel)}">${esc(st.phone)}</a></p>` : ''}
+          ${wa ? `<p><span>WhatsApp</span><a href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">Message us</a></p>` : ''}
+          ${st.email ? `<p><span>Email</span><a href="mailto:${esc(st.email)}">${esc(st.email)}</a></p>` : ''}
+          ${st.address ? `<p><span>Address</span>${esc(st.address)}</p>` : ''}
+          ${st.facebook ? `<p><span>Facebook</span><a href="${esc(st.facebook)}" target="_blank" rel="noopener">Relaxo Bean Bag</a></p>` : ''}
         </div>
         <form class="stack" data-form="contact">
           <h2>Send a message</h2>
           <label>Name <input name="name" required autocomplete="name"></label>
           <label>Phone or email <input name="contact" required></label>
           <label>Message <textarea name="text" rows="4" required></textarea></label>
-          <button class="btn small">Send message</button>
-          <p class="small muted">Messages go to the staff inbox in Admin.</p>
+          <button class="btn">Send message</button>
         </form>
       </div>`;
   }
@@ -1038,8 +1062,8 @@
     if (/order|track/.test(s)) return 'You can track an order on the Track order page with your order number and mobile number.';
     if (/return|exchange|refund/.test(s)) return 'You can request a return or exchange on the Returns page. Staff review each request.';
     if (/deliver|pickup|pick up|shipping/.test(s) && ST().freeAll) return 'Delivery is free all over Bangladesh. It takes about 1 day in Dhaka and 2–3 days outside Dhaka.';
-    if (/deliver|pickup|pick up|shipping/.test(s)) return 'Demo delivery: about 1 day in Dhaka and 2–3 days outside Dhaka. Store pickup is free. Final terms come from the owner’s shipping policy.';
-    return 'Thanks. This demo replies automatically, and the message also reaches the staff inbox in Admin.';
+    if (/deliver|pickup|pick up|shipping/.test(s)) return 'Delivery takes about 1 day in Dhaka and 2–3 days outside Dhaka.';
+    return 'Thanks for your message. Our team will reply here shortly.';
   }
 
   /* ---------- rendering and events ---------- */
@@ -1112,6 +1136,11 @@
       const qEl = $('#qty');
       const qty = Math.max(1, Math.min(99, parseInt((qEl && qEl.value) || '1', 10) || 1));
       addToCart(el.dataset.pid, vid, qty);
+    },
+    step(el) {
+      const q = $('#qty'); if (!q) return;
+      const max = parseInt(q.max, 10) || 99;
+      q.value = String(Math.max(1, Math.min(max, (parseInt(q.value, 10) || 1) + parseInt(el.dataset.d, 10))));
     },
     qty(el) {
       const line = state.cart.find((l) => l.key === el.dataset.key);
@@ -1260,7 +1289,7 @@
         business: true, pending: true, businessName: company, licence: String(fd.get('licence') || '').trim(),
       });
       save();
-      flash = '<p class="notice">Application received. In this demo, the owner approves it in Admin under Reviews and B2B.</p>';
+      flash = '<p class="notice">Application received. We will review it and contact you soon.</p>';
       render();
     },
     contact(f) {

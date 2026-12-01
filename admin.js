@@ -113,7 +113,7 @@
     for (const p of S().products) { const v = p.variants.find((x) => x.id === vid); if (v) return v; }
     return null;
   };
-  const allVariants = () => S().products.flatMap((p) => p.variants.map((v) => ({ id: v.id, label: p.name + ' · ' + v.label })));
+  const allVariants = () => S().products.flatMap((p) => p.variants.map((v) => ({ id: v.id, label: p.name + (v.label === 'Standard' ? '' : ' · ' + v.label) })));
   const catSlugs = () => S().categories.map((c) => c.slug);
   const nextProductId = () => 'P' + String(Math.max(0, ...S().products.map((p) => parseInt(p.id.slice(1), 10))) + 1).padStart(4, '0');
 
@@ -173,7 +173,7 @@
     const top = {};
     S().orders.forEach((o) => o.items.forEach((it) => { top[it.name] = (top[it.name] || 0) + it.qty; }));
     const topList = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 5);
-    const jobs = [['payments', 'Verify payments', pendingPays().length ? pendingPays().length + ' waiting' : 'bKash, Nagad, Rocket'], ['products/new', 'Add a new product', 'Photos, price, colours and stock'], ['support', 'Reply to customers', totalUnread() ? totalUnread() + ' new message(s)' : 'Live chat inbox'], ['editor', 'Change homepage posters', 'Pictures, titles and offers'], ['orders', 'Update an order', 'Confirm, pack, ship'], ['categories', 'Edit categories', 'Add, rename, reorder'], ['products', 'Change a price or stock', 'Find a product and edit it']].filter(([k]) => can(k.split('/')[0]));
+    const jobs = [['payments', 'Verify payments', pendingPays().length ? pendingPays().length + ' waiting' : 'bKash, Nagad, Rocket'], ['products/new', 'Add a new product', 'Photos, price and stock'], ['support', 'Reply to customers', totalUnread() ? totalUnread() + ' new message(s)' : 'Live chat inbox'], ['editor', 'Change homepage posters', 'Pictures, titles and offers'], ['orders', 'Update an order', 'Confirm, pack, ship'], ['categories', 'Edit categories', 'Add, rename, reorder'], ['products', 'Change a price or stock', 'Find a product and edit it']].filter(([k]) => can(k.split('/')[0]));
     return `<h1>Dashboard</h1>
       ${jobs.length ? `<section class="acard"><h2>What do you want to do?</h2><div class="jobs">${jobs.map(([k, t, d]) => `<a href="#/admin/${k}"><strong>${t}</strong><span>${d}</span></a>`).join('')}</div></section>` : ''}
       <div class="kpis">${kpi('Orders (excl. cancelled)', orders.length)}${kpi('Revenue', money(revenue))}${kpi('Average order', money(aov))}${kpi('Pending reviews', pendingRev)}${kpi('Low-stock options', low.length)}${kpi('Chat customers', chatSessions)}</div>
@@ -511,14 +511,14 @@ Sample refill, refills, 390, 25</textarea></label>
         <label class="sr" for="pf-q">Search products</label><input id="pf-q" type="search" placeholder="Search by name" data-a-input="filter-products">
         <label class="sr" for="pf-c">Category</label><select id="pf-c" data-a-input="filter-products"><option value="">All categories</option>${S().categories.map((c) => `<option value="${esc(c.slug)}">${esc(c.name)}</option>`).join('')}</select>
       </div>
-      <p class="help">${S().products.length} products. Tap Edit to change photos, price, colours or stock. You can also change the price right here.</p>
+      <p class="help">${S().products.length} products. Tap Edit to change photos, price or stock. You can also change the price right here.</p>
       <ul class="plist">${S().products.map((p) => {
         const stock = p.variants.reduce((a, v) => a + v.stock, 0);
         return `<li data-name="${esc(p.name.toLowerCase())}" data-cat="${esc(p.category)}">
           <a class="pthumb" href="#/admin/products/edit/${p.id}">${pic(p)}</a>
           <div class="pinfo">
             <strong>${esc(p.name)}</strong>
-            <span class="small muted">${esc((S().categories.find((c) => c.slug === p.category) || {}).name || p.category)} · ${p.variants.length} option${p.variants.length === 1 ? '' : 's'} · <span class="${stock <= 5 ? 'low' : ''}">${stock} in stock</span>${p.images && p.images.length ? '' : ' · <span class="low">No photo</span>'}</span>
+            <span class="small muted">${esc((S().categories.find((c) => c.slug === p.category) || {}).name || p.category)} · <span class="${stock <= 5 ? 'low' : ''}">${stock} in stock</span>${p.images && p.images.length ? '' : ' · <span class="low">No photo</span>'}</span>
             <label class="price-edit">৳ <input class="narrow" type="number" min="1" value="${p.price}" data-a-change="price" data-id="${p.id}" aria-label="Price for ${esc(p.name)}"></label>
           </div>
           <div class="pact"><a class="btn small" href="#/admin/products/edit/${p.id}">Edit</a><button class="btn ghost small danger" data-a="product-del" data-id="${p.id}">Delete</button></div>
@@ -529,10 +529,6 @@ Sample refill, refills, 390, 25</textarea></label>
   function productForm(p) {
     const key = p ? p.id : 'new';
     if (draft.key !== key) draft = { key, images: p && p.images ? p.images.slice() : [] };
-    const has = (name) => p && p.variants.find((v) => v.label === name);
-    const presetNames = COLOR_PRESETS.map((c) => c[0]);
-    const custom = p ? p.variants.filter((v) => !presetNames.includes(v.label) && v.label !== 'Standard') : [];
-    const single = p && p.variants.length === 1 && p.variants[0].label === 'Standard' ? p.variants[0].stock : '';
     return `<p><a href="#/admin/products">← Back to products</a></p>
       <h1>${p ? 'Edit product' : 'Add a product'}</h1>
       <form class="pform" data-aform="product-save" data-id="${p ? p.id : ''}" novalidate>
@@ -553,15 +549,9 @@ Sample refill, refills, 390, 25</textarea></label>
           </div>
           <p class="help">Fill in the regular price to show a discount badge, for example −15%.</p>
         </section>
-        <section class="acard"><h2>4. Colours and stock</h2>
-          <p class="help">Tick each colour you sell and type how many you have. If the product has no colours, leave all unticked and use the box at the bottom.</p>
-          <div class="colours">${COLOR_PRESETS.map(([n, h]) => { const v = has(n); return `<label class="colour"><input type="checkbox" name="c-${n}" ${v ? 'checked' : ''}><i style="background:${h}"></i><span>${n}</span><input type="number" min="0" inputmode="numeric" name="s-${n}" value="${v ? v.stock : ''}" placeholder="Qty" aria-label="${n} stock"></label>`; }).join('')}
-          ${custom.map((v, k) => `<label class="colour"><input type="checkbox" name="cc-on-${k}" checked><i style="background:${esc(v.hex)}"></i><input name="cc-name-${k}" value="${esc(v.label)}" aria-label="Colour name"><input type="hidden" name="cc-hex-${k}" value="${esc(v.hex)}"><input type="number" min="0" name="cc-stock-${k}" value="${v.stock}" aria-label="${esc(v.label)} stock"></label>`).join('')}</div>
-          <details class="more"><summary>Add another colour</summary>
-            <div class="two-col"><label>Colour name <input name="newColName"></label><label>Colour <input type="color" name="newColHex" value="#888888"></label></div>
-            <label>Quantity <input type="number" min="0" name="newColStock" inputmode="numeric"></label>
-          </details>
-          <label>Stock if the product has no colours <input name="stockSingle" type="number" min="0" inputmode="numeric" value="${single}"></label>
+        <section class="acard"><h2>4. Stock</h2>
+          <label>How many do you have? <input name="stock" type="number" min="0" inputmode="numeric" required value="${p ? p.variants.reduce((a, v) => a + v.stock, 0) : ''}"></label>
+          <p class="help">The shop stops selling this product when the stock reaches 0.</p>
         </section>
         <section class="acard"><h2>5. Description</h2>
           <label>Description <textarea name="description" rows="4" placeholder="Size, fabric, filling, care">${esc(p ? p.description : '')}</textarea></label>
@@ -585,8 +575,7 @@ Sample refill, refills, 390, 25</textarea></label>
     ['category', 'Category name (required)', 'Bean bags'],
     ['price', 'Selling price in ৳ (required)', '4490'],
     ['regular_price', 'Regular price in ৳, to show a discount (optional)', '5290'],
-    ['colours', 'Colours with stock, for example Navy:5, Brown:3 (optional)', 'Navy:5, Brown:3'],
-    ['stock', 'Stock, if there are no colours', ''],
+    ['stock', 'How many in stock (required)', '10'],
     ['description', 'Description (optional)', 'XXL size, faux leather, washable cover'],
     ['best_seller', 'yes to show the HOT tag (optional)', 'yes'],
     ['photos', 'Photo file names, separated by | (optional)', 'gummy-1.jpg|gummy-2.jpg'],
@@ -637,14 +626,15 @@ Sample refill, refills, 390, 25</textarea></label>
       const cat = cats.find((c) => c.name.toLowerCase() === catText.toLowerCase() || c.slug === slugify(catText));
       if (!catText) errors.push('Category is empty.');
       else if (!cat) notes.push(`New category "${catText}" will be created.`);
-      const colours = parseColours(r.colours);
-      const stock = parseInt(r.stock, 10);
-      if (!colours.length && !(stock >= 0)) errors.push('Add colours with stock (Navy:5) or a stock number.');
+      const oldColours = parseColours(r.colours);
+      let stock = parseInt(String(r.stock || '').replace(/[^\d]/g, ''), 10);
+      if (!(stock >= 0) && oldColours.length) stock = oldColours.reduce((a, c) => a + c.stock, 0);
+      if (!(stock >= 0)) errors.push('Stock is empty. Type how many you have, for example 10.');
       const existing = name ? S().products.find((p) => p.name.toLowerCase() === name.toLowerCase()) : null;
       if (existing) notes.push('Already in the shop: it will be updated.');
       return {
         line: i + 2, name, price, compareAt: cmp > price ? cmp : null, catText, catSlug: cat ? cat.slug : slugify(catText),
-        colours, stock: stock >= 0 ? stock : 0, description: r.description || '', bestSeller: /^(y|yes|true|1|hot)$/i.test(r.best_seller || ''),
+        colours: [], stock: stock >= 0 ? stock : 0, description: r.description || '', bestSeller: /^(y|yes|true|1|hot)$/i.test(r.best_seller || ''),
         photoNames: String(r.photos || '').split(/[|,;]/).map((x) => x.trim().toLowerCase()).filter(Boolean), existing, errors, notes,
       };
     }).filter((r) => r.name || r.errors.length > 1);
@@ -662,7 +652,7 @@ Sample refill, refills, 390, 25</textarea></label>
       <p class="help">${bulk.fileName ? esc(bulk.fileName) + ': ' : ''}${bulk.rows.length} rows · <strong>${ok.length} ready</strong>${bulk.rows.length - ok.length ? ` · <span class="low">${bulk.rows.length - ok.length} need fixing</span> (fix them in your sheet and upload it again, or import the ready ones now)` : ''}</p>
       <ul class="bulk-list">${bulk.rows.map((r) => { const ph = photosFor(r).length; return `<li class="${r.errors.length ? 'bad' : ''}">
         <div><strong>${esc(r.name || '(no name)')}</strong><span class="small muted">Row ${r.line} · ${esc(r.catText || '—')} · ${r.price > 0 ? money(r.price) : '—'}${r.compareAt ? ' <s>' + money(r.compareAt) + '</s>' : ''}</span>
-        <span class="small">${r.colours.length ? r.colours.map((c) => `${esc(c.label)} ${c.stock}`).join(', ') : 'Stock ' + r.stock} · ${ph} photo${ph === 1 ? '' : 's'}${r.bestSeller ? ' · HOT' : ''}</span></div>
+        <span class="small">Stock ${r.stock} · ${ph} photo${ph === 1 ? '' : 's'}${r.bestSeller ? ' · HOT' : ''}</span></div>
         <div class="small">${r.errors.map((e) => `<p class="low">✕ ${esc(e)}</p>`).join('')}${r.notes.map((n) => `<p class="muted">${esc(n)}</p>`).join('')}${!r.errors.length && !r.notes.length ? '<p class="ok">✓ Ready</p>' : ''}</div>
       </li>`; }).join('')}</ul>`;
   }
@@ -719,8 +709,7 @@ Sample refill, refills, 390, 25</textarea></label>
       const old = r.existing && S().products.includes(r.existing) ? r.existing : null;
       const id = old ? old.id : nextProductId();
       const keep = (label) => { const v = old && old.variants.find((x) => x.label === label); return v ? v.id : `${id}-${slugify(label)}`; };
-      const variants = r.colours.length ? r.colours.map((c) => ({ id: keep(c.label), label: c.label, hex: c.hex, stock: c.stock }))
-        : [{ id: keep('Standard'), label: 'Standard', hex: '#D9C8A9', stock: r.stock }];
+      const variants = [{ id: (old && old.variants.length === 1) ? old.variants[0].id : keep('Standard'), label: 'Standard', hex: '#D9C8A9', stock: r.stock }];
       const data = { name: r.name, category: r.catSlug, price: r.price, compareAt: r.compareAt, bestSeller: r.bestSeller, variants };
       if (r.description) data.description = r.description;
       if (old) { Object.assign(old, data); if (imgs.length) old.images = imgs; updated++; }
@@ -985,8 +974,8 @@ Sample refill, refills, 390, 25</textarea></label>
     async 'admin-logout'() { sessionStorage.removeItem(ROLE_KEY); if (BEa()) await BEa().signOut(); location.hash = '#/admin'; RL.render(); },
     'bulk-template'() {
       const head = COLS.map((c) => c[0]).join(',');
-      const ex1 = ['Gummy bean bag XXL, berry', S().categories[0] ? S().categories[0].name : 'Bean bags', '4490', '5290', 'Navy:5, Brown:3', '', 'XXL size, faux leather', 'yes', ''];
-      const ex2 = ['Bean bag refill 5 kg', (S().categories.find((c) => /refill/i.test(c.name)) || S().categories[0] || { name: 'Refills' }).name, '690', '', '', '25', 'EPS beads', '', ''];
+      const ex1 = ['Gummy bean bag XXL, berry', S().categories[0] ? S().categories[0].name : 'Bean bags', '4490', '5290', '8', 'XXL size, faux leather', 'yes', ''];
+      const ex2 = ['Bean bag refill 5 kg', (S().categories.find((c) => /refill/i.test(c.name)) || S().categories[0] || { name: 'Refills' }).name, '690', '', '25', 'EPS beads', '', ''];
       const q = (v) => (/[",\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v);
       downloadFile('relaxo-products-template.csv', 'text/csv', '\ufeff' + [head, ex1.map(q).join(','), ex2.map(q).join(',')].join('\n'));
     },
@@ -1330,24 +1319,14 @@ Sample refill, refills, 390, 25</textarea></label>
       const old = f.dataset.id ? S().products.find((x) => x.id === f.dataset.id) : null;
       const id = old ? old.id : nextProductId();
       const keepId = (label) => { const v = old && old.variants.find((x) => x.label === label); return v ? v.id : `${id}-${slugify(label)}`; };
-      const variants = [];
-      COLOR_PRESETS.forEach(([n, h]) => { if (fd.has('c-' + n)) variants.push({ id: keepId(n), label: n, hex: h, stock: Math.max(0, parseInt(fd.get('s-' + n), 10) || 0) }); });
-      for (let k = 0; fd.has('cc-name-' + k); k++) {
-        const label = String(fd.get('cc-name-' + k) || '').trim();
-        if (fd.has('cc-on-' + k) && label) variants.push({ id: keepId(label), label, hex: String(fd.get('cc-hex-' + k)), stock: Math.max(0, parseInt(fd.get('cc-stock-' + k), 10) || 0) });
-      }
-      const nn = String(fd.get('newColName') || '').trim();
-      if (nn) variants.push({ id: keepId(nn), label: nn, hex: String(fd.get('newColHex') || '#888888'), stock: Math.max(0, parseInt(fd.get('newColStock'), 10) || 0) });
-      if (!variants.length) {
-        const st = parseInt(fd.get('stockSingle'), 10);
-        if (!(st >= 0)) errs.push('Tick at least one colour, or type the stock in the last box.');
-        else variants.push({ id: keepId('Standard'), label: 'Standard', hex: '#D9C8A9', stock: st });
-      }
+      const st = parseInt(fd.get('stock'), 10);
+      if (!(st >= 0)) errs.push('Type how many you have in stock (0 or more).');
+      const variants = [{ id: (old && old.variants[0] && old.variants.length === 1) ? old.variants[0].id : keepId('Standard'), label: 'Standard', hex: '#D9C8A9', stock: Math.max(0, st || 0) }];
       const box = document.getElementById('pform-errors');
       if (errs.length) { if (box) { box.hidden = false; box.innerHTML = errs.map((e) => `<p>${esc(e)}</p>`).join(''); box.focus(); } return; }
       const data = {
         name, category: String(fd.get('category')), price, compareAt: cmpRaw > price ? cmpRaw : null,
-        description: String(fd.get('description') || '').trim() || 'Sample copy. Replace with approved product copy.',
+        description: String(fd.get('description') || '').trim(),
         bestSeller: fd.has('bestSeller'), variants, images: draft.images.slice(),
       };
       if (old) Object.assign(old, data);

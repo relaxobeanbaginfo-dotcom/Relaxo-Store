@@ -96,11 +96,30 @@
   ];
 
   const POLICIES = {
-    shipping: { title: 'Shipping', body: ['Sample shipping policy. Delivery times and fees are placeholders until the owner confirms courier terms.'] },
-    returns: { title: 'Returns and exchanges', body: ['Sample returns policy. The return window and conditions are placeholders until the owner confirms them.'] },
-    privacy: { title: 'Privacy', body: ['Sample privacy policy. Legal text must be supplied and reviewed by the owner.'] },
-    terms: { title: 'Terms', body: ['Sample terms of sale. Legal text must be supplied and reviewed by the owner.'] },
+    shipping: { title: 'Shipping and delivery', body: [
+      'We deliver all over Bangladesh through our courier partners. Orders inside Dhaka usually arrive in about 1 day, and orders outside Dhaka in 2 to 3 days.',
+      'Delivery charges, if any, are shown at checkout before you place the order. When a free delivery offer is running, it is shown on the site and applied automatically.',
+      'Our team calls to confirm each order before it is sent. Please keep your phone on so the rider can reach you.',
+      'Check the parcel in front of the rider. If anything is damaged or wrong, tell us on the same day with photos and we will replace it.',
+    ] },
+    returns: { title: 'Returns and exchanges', body: ['See the refund and returns policy.'] },
+    privacy: { title: 'Privacy policy', body: [
+      'We collect only what we need to deliver your order and support you: your name, mobile number, delivery address, email if you give it, and the messages you send us.',
+      'We use these details to process and deliver orders, verify payments, answer questions and send updates about your order. We do not sell your information.',
+      'We share delivery details only with our courier partner, and payment details only as needed to confirm your payment.',
+      'Your saved items and cart are kept in your own browser. You can clear them any time by clearing your browser data.',
+      'To see, correct or delete the information we hold about you, contact us by phone, WhatsApp or email.',
+    ] },
+    terms: { title: 'Terms and conditions', body: [
+      'By placing an order on this website you agree to these terms.',
+      'Prices are in Bangladeshi Taka and include VAT where it applies. We may change prices at any time, but the price you see at checkout is the price you pay.',
+      'An order is confirmed after our team calls or messages you. We may cancel an order if a product is out of stock, the price was shown in error, or we cannot verify the order or payment. Any payment made for a cancelled order is returned in full.',
+      'For bKash, Nagad or Rocket payments, the order is processed after we verify your transaction ID.',
+      'Product photos are as accurate as possible, but colour and texture can look slightly different on different screens.',
+      'Returns and exchanges follow our refund and returns policy.',
+    ] },
   };
+
 
   const iso = (day) => new Date(Date.UTC(2026, 10, day)).toISOString().slice(0, 10);
 
