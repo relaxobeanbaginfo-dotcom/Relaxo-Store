@@ -190,7 +190,7 @@ begin
   if zone is null then zone := coalesce(st -> 'zones' -> 0, '{"fee":0}'::jsonb); end if;
   free_over := coalesce((st ->> 'freeOver')::int, 0);
   if p ->> 'delivery' = 'Store pickup' and coalesce((st ->> 'pickup')::boolean, false) then shipping := 0;
-  elsif free_ship or (free_over > 0 and subtotal - discount >= free_over) then shipping := 0;
+  elsif free_ship or coalesce((st ->> 'freeAll')::boolean, false) or (free_over > 0 and subtotal - discount >= free_over) then shipping := 0;
   else shipping := coalesce((zone ->> 'fee')::int, 0); end if;
 
   pay := coalesce(p ->> 'payment', '');

@@ -54,7 +54,7 @@
     const st = {
       businessName: 'Relaxo Bean Bag',
       zones: (s && s.shipping ? s.shipping : [{ zone: 'Dhaka', fee: 60, eta: '1 day' }, { zone: 'Outside Dhaka', fee: 120, eta: '2–3 days' }]).map((z) => ({ zone: z.zone === 'Dhaka' ? 'Inside Dhaka' : z.zone, fee: z.fee, eta: z.eta })),
-      freeOver: 0, codFee: (s && s.codFee) || 0, pickup: false,
+      freeOver: 0, freeAll: false, codFee: (s && s.codFee) || 0, pickup: false,
       returns: { on: true, days: 1, refund: 'Store credit', shipPaidBy: 'Customer', policy: '' },
       pay: {
         cod: { on: true },
@@ -198,7 +198,7 @@
     const zones = ST().zones;
     const zone = zones.find((z) => z.zone === o.zone) || zones[0] || { fee: 0 };
     const freeOver = ST().freeOver > 0 && afterDiscount >= ST().freeOver;
-    const shipping = o.delivery === 'pickup' || freeShip || freeOver ? 0 : Number(zone.fee) || 0;
+    const shipping = o.delivery === 'pickup' || freeShip || freeOver || ST().freeAll ? 0 : Number(zone.fee) || 0;
     const codFee = o.payment === 'cod' ? Number(ST().codFee) || 0 : 0;
     const due1 = afterDiscount + shipping + codFee;
 
@@ -701,7 +701,7 @@
           <button class="btn ghost small">Apply coupon</button>
         </form>
         ${summaryHtml(t)}
-        <p class="small muted">Shown with a Dhaka delivery estimate. Final fees are calculated at checkout.</p>
+        <p class="small muted">${ST().freeAll ? 'Delivery is free all over Bangladesh.' : 'Shown with a Dhaka delivery estimate. Final fees are calculated at checkout.'}</p>
         <a class="btn" href="#/checkout">Go to checkout</a>
       </aside>
     </div>`;
@@ -726,8 +726,8 @@
         </fieldset>
         <fieldset><legend>Delivery</legend>
           ${ST().pickup ? '<label class="radio"><input type="radio" name="delivery" value="delivery" checked> Home delivery</label><label class="radio"><input type="radio" name="delivery" value="pickup"> Store pickup (free)</label>' : '<input type="hidden" name="delivery" value="delivery">'}
-          <label>Area <select name="zone">${ST().zones.map((z) => `<option value="${esc(z.zone)}">${esc(z.zone)}: ${money(z.fee)}${z.eta ? ', ' + esc(z.eta) : ''}</option>`).join('')}</select></label>
-          ${ST().freeOver > 0 ? `<p class="small muted">Free delivery on orders of ${money(ST().freeOver)} or more.</p>` : ''}
+          <label>Area <select name="zone">${ST().zones.map((z) => `<option value="${esc(z.zone)}">${esc(z.zone)}: ${ST().freeAll ? 'Free' : money(z.fee)}${z.eta ? ', ' + esc(z.eta) : ''}</option>`).join('')}</select></label>
+          ${ST().freeAll ? '<p class="small free-note">Free delivery all over Bangladesh.</p>' : ST().freeOver > 0 ? `<p class="small muted">Free delivery on orders of ${money(ST().freeOver)} or more.</p>` : ''}
           <label>Delivery address <textarea name="address" rows="3" autocomplete="street-address" placeholder="House, road, area, thana, district"></textarea></label>
           ${ST().pickup ? `<label>Pickup point <select name="pickup">${state.pickupPoints.map((p) => `<option value="${p.id}">${esc(p.name)}, ${esc(p.address)}</option>`).join('')}</select></label>` : ''}
         </fieldset>
@@ -1038,6 +1038,7 @@
     const s = t.toLowerCase();
     if (/order|track/.test(s)) return 'You can track an order on the Track order page with your order number and mobile number.';
     if (/return|exchange|refund/.test(s)) return 'You can request a return or exchange on the Returns page. Staff review each request.';
+    if (/deliver|pickup|pick up|shipping/.test(s) && ST().freeAll) return 'Delivery is free all over Bangladesh. It takes about 1 day in Dhaka and 2–3 days outside Dhaka.';
     if (/deliver|pickup|pick up|shipping/.test(s)) return 'Demo delivery: about 1 day in Dhaka and 2–3 days outside Dhaka. Store pickup is free. Final terms come from the owner’s shipping policy.';
     return 'Thanks. This demo replies automatically, and the message also reaches the staff inbox in Admin.';
   }

@@ -652,3 +652,10 @@ body.in-admin { background: #F3F4F7; }
 .ok { color: #2E7D4F; font-weight: 600; }
 .cols { margin: 8px 0; padding-left: 18px; display: grid; gap: 4px; font-size: .88rem; }
 @media (min-width: 900px) { .bulk-list li { grid-template-columns: 1.3fr 1fr; align-items: center; } }
+
+/* Free delivery nationwide switch */
+.big-switch { display: flex; gap: .6rem; align-items: flex-start; padding: .8rem; border: 2px solid var(--line, #dde3ee); border-radius: 12px; }
+.big-switch input { width: 1.3rem; height: 1.3rem; margin-top: .15rem; flex: none; }
+.big-switch:has(input:checked) { border-color: #2e8b57; background: #eef8f1; }
+.zones.dimmed { opacity: .55; }
+.free-note { color: #1f7a45; font-weight: 600; }

@@ -791,7 +791,8 @@ Sample refill, refills, 390, 25</textarea></label>
 
       <section class="acard"><h2>Delivery charges</h2>
         <form class="stack" data-aform="set-delivery">
-          <div class="zones">${st.zones.map((z, i) => `<div class="zone-row">
+          <label class="check big-switch"><input type="checkbox" name="freeAll" ${st.freeAll ? 'checked' : ''}> <span><strong>Free delivery nationwide</strong><br><span class="help">Every order ships free to every area. The charges below are kept for when you switch this off.</span></span></label>
+          <div class="zones${st.freeAll ? ' dimmed' : ''}">${st.zones.map((z, i) => `<div class="zone-row">
             <label>Area <input name="zone-${i}" value="${esc(z.zone)}" required></label>
             <label>Charge (৳) <input name="fee-${i}" type="number" min="0" inputmode="numeric" value="${esc(z.fee)}" required></label>
             <label>Delivery time <input name="eta-${i}" value="${esc(z.eta || '')}" placeholder="1–2 days"></label>
@@ -1268,6 +1269,10 @@ Sample refill, refills, 390, 25</textarea></label>
       const fd = new FormData(f);
       ST().zones = ST().zones.map((z, i) => ({ zone: String(fd.get('zone-' + i) || z.zone).trim() || z.zone, fee: Math.round(num(fd.get('fee-' + i), z.fee)), eta: String(fd.get('eta-' + i) || '').trim() }));
       ST().freeOver = Math.round(num(fd.get('freeOver'), 0)); ST().codFee = Math.round(num(fd.get('codFee'), 0)); ST().pickup = fd.has('pickup');
+      const wasFree = !!ST().freeAll; ST().freeAll = fd.has('freeAll');
+      const site = RL.state ? RL.state.site : null;
+      if (site && ST().freeAll && !wasFree && (!site.offer || /sample|free delivery/i.test(site.offer))) site.offer = 'সারা দেশে ফ্রি ডেলিভারি | Free delivery all over Bangladesh';
+      if (site && !ST().freeAll && wasFree && /all over Bangladesh/.test(site.offer || '')) site.offer = '';
       RL.save(); savedFlash('Delivery charges'); RL.render();
     },
     'set-pay'(f) {
