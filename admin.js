@@ -23,6 +23,12 @@
     ['Website and setup', [['editor', 'Easy editor'], ['settings', 'Store settings'], ['alerts', 'Alerts and auto payments']]],
     ['Advanced', [['import', 'Import and export'], ['po', 'Purchase orders'], ['analytics', 'Analytics'], ['email', 'Email and webhooks'], ['reports', 'Reports'], ['backup', 'Backup'], ['ai', 'AI tools (demo)'], ['staff', 'Staff and integrations'], ['seo', 'SEO and sitemap']]],
   ];
+  const EXT = window.RELAXO_ADMIN_EXT || null;
+  if (EXT) {
+    const adv = GROUPS.findIndex((g) => g[0] === 'Advanced');
+    GROUPS.splice(adv < 0 ? GROUPS.length : adv, 0, ...EXT.groups);
+    const setup = GROUPS.find((g) => g[0] === 'Website and setup'); if (setup) setup[1].push(...EXT.setupTabs);
+  }
   const DESC = {
     orders: 'Confirm, pack and ship', payments: 'Check bKash, Nagad, Rocket', returns: 'Return and exchange requests', pos: 'Sell in the shop',
     products: 'Add or edit a product', bulk: 'Many products at once', categories: 'Add, rename, reorder', coupons: 'Discount codes', giftcards: 'Gift card codes',
@@ -35,13 +41,14 @@
     Customers: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.8 3 2.6 3.5 5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     'Website and setup': '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
   };
+  if (EXT) { Object.assign(DESC, EXT.desc); EXT.groups.forEach((g) => { GICON[g[0]] = EXT.icon; }); }
   const TABS = GROUPS.flatMap((g) => g[1]);
   const ALL = TABS.map((t) => t[0]);
   const PERMS = {
     Owner: ALL,
     Manager: ALL.filter((t) => t !== 'staff' && t !== 'backup'),
     Inventory: ['dashboard', 'orders', 'products', 'bulk', 'categories', 'import', 'po', 'pos'],
-    Support: ['dashboard', 'orders', 'payments', 'returns', 'reviews', 'support', 'inbox', 'customers'],
+    Support: ['dashboard', 'orders', 'payments', 'returns', 'reviews', 'support', 'inbox', 'customers', 'drafts'],
   };
   const COLOR_PRESETS = [['Navy', '#1D2B4F'], ['Sand', '#D9C8A9'], ['Forest', '#3E6B5C'], ['Charcoal', '#3A3D45'], ['Mustard', '#E0A030'], ['Black', '#1A1A1A'], ['Brown', '#7A4E3A'], ['Grey', '#9AA0A6'], ['Red', '#B5462F'], ['Blue', '#2F5DA8'], ['Cream', '#EFE6D2'], ['Orange', '#E57A2E'], ['Purple', '#6B4C9A'], ['Green', '#4F8A3C']]
     .map(([n, h]) => [n, (RD.COLOR_HEX && RD.COLOR_HEX[n]) || h]);
@@ -231,19 +238,21 @@
   function orders() {
     return `<h1>Orders</h1>
       <p class="help">Change the status and the customer can see it on the Track order page.</p>
+      ${EXT ? EXT.ordersTop() : ''}
       <ul class="olist">${S().orders.map((o) => `<li class="acard">
         <div class="ohead"><strong>${esc(o.id)}</strong><span class="ototal">${money(o.total)}</span></div>
         <p class="small">${esc(o.customer.name)} · <a href="tel:${esc(o.customer.phone)}">${esc(o.customer.phone)}</a></p>
         <p class="small muted">${esc(o.createdAt)} · ${esc(o.channel)} · ${esc(o.payment)} (${esc(o.paymentStatus)})</p>
         <p class="small muted">${o.items.map((it) => `${esc(it.name)} (${esc(it.label)}) × ${it.qty}`).join(', ')}</p>
+        ${EXT ? EXT.orderExtras(o) : ''}
         ${o.manualPay ? `<p class="small ${o.manualPay.status === 'pending' ? 'low' : ''}">${esc(o.manualPay.method)} TrxID ${esc(o.manualPay.trxId)}: ${o.manualPay.status === 'pending' ? '<a href="#/admin/payments">waiting for verification</a>' : o.manualPay.by === 'Automatic (SMS)' ? '<span class="auto-ok">Paid, checked automatically</span>' : esc(o.manualPay.status)}</p>${o.manualPay.autoNote && o.manualPay.status === 'pending' ? `<p class="small low">${esc(o.manualPay.autoNote)}</p>` : ''}` : ''}
-        ${o.courier ? `<p class="small">Steadfast · consignment ${esc(o.courier.consignmentId)} · tracking ${esc(o.courier.tracking)}</p>` : ''}
+        ${EXT ? EXT.courierLine(o) : o.courier ? `<p class="small">Steadfast · consignment ${esc(o.courier.consignmentId)} · tracking ${esc(o.courier.tracking)}</p>` : ''}
         <label>Status <select id="st-${esc(o.id)}" data-a-change="order-status" data-id="${esc(o.id)}">${STATUSES.map((st) => `<option ${st === o.status ? 'selected' : ''}>${st}</option>`).join('')}</select></label>
         <div class="row wrap">
           <a class="btn ghost small" href="#/invoice/${esc(o.id)}" target="_blank" rel="noopener">Invoice</a>
           ${['Owner', 'Manager'].includes(role()) ? `<button class="btn ghost small danger" data-a="order-del" data-id="${esc(o.id)}">Delete</button>` : ''}
           ${waNum(o.customer.phone) ? `<details class="wa-menu"><summary class="btn small wa-btn">WhatsApp customer</summary><div>${waTemplates(o).map(([l, t]) => `<a href="https://wa.me/${waNum(o.customer.phone)}?text=${encodeURIComponent(t)}" target="_blank" rel="noopener">${l}</a>`).join('')}</div></details>` : ''}
-          ${ST().steadfast.on && ST().steadfast.connected && !o.courier && o.delivery === 'Delivery' && o.status !== 'Delivered' ? `<button class="btn small" data-a="send-steadfast" data-id="${esc(o.id)}" ${o.manualPay && o.manualPay.status === 'pending' ? 'disabled title="Verify the payment first"' : ''}>Send to Steadfast</button>` : ''}
+          ${ST().steadfast.on && ST().steadfast.connected && (!o.courier || o.courier.state === 'failed') && o.delivery === 'Delivery' && o.status !== 'Delivered' ? `<button class="btn small" data-a="send-steadfast" data-id="${esc(o.id)}" ${o.manualPay && o.manualPay.status === 'pending' ? 'disabled title="Verify the payment first"' : ''}>Send to Steadfast</button>` : ''}
         </div>
       </li>`).join('') || '<li class="muted">No orders yet.</li>'}</ul>`;
   }
@@ -891,7 +900,7 @@ Sample refill, refills, 390, 25</textarea></label>
             <label>API key <input name="apiKey" type="password" autocomplete="off" placeholder="${sf.connected ? 'Saved. Type only to replace it' : ''}"></label>
             <label>Secret key <input name="secretKey" type="password" autocomplete="off"></label>
           </div>
-          <p class="help"><strong>In this demo the keys are not stored</strong>: it only pretends to connect. On the live store, keys are sent once to the secure server and can never be read back from this page.</p>
+          ${EXT ? EXT.settingsSteadfastNote() : ''}${sf.balance != null ? `<p class="small">Steadfast balance at the last test: ${money(sf.balance)}</p>` : ''}
           <button class="btn small">Save and test connection</button>
         </form>
       </section>`;
@@ -1718,6 +1727,13 @@ Sample refill, refills, 390, 25</textarea></label>
     },
   };
 
+  if (EXT) {
+    EXT.init({
+      S, ST, esc, money, ask, go, BEa, role, can, kpi, resizeImage, setOrderStatus,
+      setFlash(h) { flashAdmin = h; }, savedFlash,
+    });
+    Object.assign(VIEWS, EXT.views); Object.assign(ACT, EXT.act); Object.assign(CHANGE, EXT.change); Object.assign(AFORMS, EXT.forms);
+  }
   document.addEventListener('click', (e) => {
     const el = e.target.closest && e.target.closest('[data-a]');
     if (!el) return;
@@ -1794,6 +1810,7 @@ Sample refill, refills, 390, 25</textarea></label>
   }
 
   function after() {
+    if (EXT) EXT.after();
     drawDraft();
     const log = document.getElementById('convo-log');
     if (log) log.scrollTop = log.scrollHeight;
@@ -1848,7 +1865,7 @@ Sample refill, refills, 390, 25</textarea></label>
   function onShopUpdate() {
     const h = location.hash || '';
     const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-    const formPage = /#\/admin\/(products\/|bulk|editor|settings)/.test(h) && !/#\/admin\/products\/?$/.test(h);
+    const formPage = /#\/admin\/(products\/|bulk|editor|settings|landings\/|features|fbads)/.test(h) && !/#\/admin\/products\/?$/.test(h);
     if (!typing && !formPage) RL.render();
   }
   window.RELAXO_ADMIN = { render, after, onLiveUpdate, onShopUpdate };

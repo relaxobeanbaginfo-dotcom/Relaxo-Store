@@ -17,7 +17,7 @@
   const sb = lib.createClient(cfg.url, cfg.publishableKey, { auth: { persistSession: true, autoRefreshToken: true } });
 
   /* What lives where. */
-  const PUBLIC_KEYS = ['products', 'categories', 'site', 'settings', 'coupons', 'pickupPoints'];
+  const PUBLIC_KEYS = ['products', 'categories', 'site', 'settings', 'coupons', 'pickupPoints', 'landings'];
   const PRIVATE_KEYS = ['giftCards', 'suppliers', 'purchaseOrders', 'emailTemplates', 'emailLog', 'webhooks', 'webhookLog'];
 
   const BE = {
@@ -419,6 +419,30 @@
     data.forEach((m) => state.chat.push({ sid: m.id, sessionId: m.session_id, from: m.sender, text: m.text, at: m.at }));
     return true;
   };
+
+  /* ---------- v6: ad landing pages, incomplete checkouts, Facebook, Steadfast ---------- */
+  BE.version = async () => { const { data, error } = await sb.rpc('relaxo_version'); return error ? 0 : Number(data) || 0; };
+  BE.saveDraft = async (session, phone, name, data) => { const { error } = await sb.rpc('save_draft', { p_session: session, p_phone: phone, p_name: name, p_data: data }); if (error) throw new Error(errText(error)); };
+  BE.landingView = async (slug) => { await sb.rpc('landing_view', { p_slug: slug }); };
+  BE.drafts = async () => {
+    const { data, error } = await sb.from('checkout_drafts').select('*').order('updated_at', { ascending: false }).limit(300);
+    if (error) throw new Error(/relation|does not exist|schema cache/i.test(errText(error)) ? 'NEEDS_V6' : errText(error));
+    return data || [];
+  };
+  BE.draftUpdate = async (session, patch) => { const { error } = await sb.from('checkout_drafts').update(Object.assign({ updated_at: new Date().toISOString() }, patch)).eq('session_id', session); if (error) throw new Error(errText(error)); };
+  BE.draftDelete = async (session) => { const { error } = await sb.from('checkout_drafts').delete().eq('session_id', session); if (error) throw new Error(errText(error)); };
+  BE.landingStats = async () => {
+    const { data, error } = await sb.from('landing_stats').select('slug,day,views').order('day', { ascending: false }).limit(2000);
+    if (error) throw new Error(/relation|does not exist|schema cache/i.test(errText(error)) ? 'NEEDS_V6' : errText(error));
+    return data || [];
+  };
+  const rpc = async (fn, args) => { const { data, error } = await sb.rpc(fn, args || {}); if (error) throw new Error(/Could not find the function|does not exist/i.test(errText(error)) ? 'The database needs the v6 update first (supabase/v6_growth.sql).' : errText(error)); return data; };
+  BE.capiTest = () => rpc('fb_capi_test');
+  BE.steadfastSend = (id) => rpc('steadfast_send', { p_order: id });
+  BE.steadfastCheck = () => rpc('steadfast_check');
+  BE.steadfastSync = () => rpc('steadfast_sync');
+  BE.steadfastTest = () => rpc('steadfast_test');
+  BE.steadfastAnswer = (id) => rpc('steadfast_answer', { p_id: id });
 
   /* ---------- photos ---------- */
   BE.storeImage = async (dataUrl, folder) => {

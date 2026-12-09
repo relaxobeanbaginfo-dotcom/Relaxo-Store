@@ -1,4 +1,26 @@
-# Relaxo store: full feature demo
+# Relaxo store
+
+## Facebook ad tools (v31)
+
+**Owner, do this once:** Supabase → SQL Editor → New query → paste all of `supabase/v6_growth.sql` → Run.
+Until then the new pages still work, but landing offer prices, free delivery on landing pages, incomplete orders,
+view counts, the Conversions API and real Steadfast booking stay off.
+
+| Feature | Where in Admin |
+|---|---|
+| Ad landing pages: product, offer price, photos, video, benefits, countdown, reviews, FAQ, add-ons, order form on the page. Short links `/l/page-name` | Facebook ads → Landing pages |
+| Facebook Pixel (ViewContent, AddToCart, InitiateCheckout, Purchase, Search) and Conversions API from the server, same event ID so orders count once | Facebook ads → Pixel and ad results |
+| Ad source on every order (Facebook ad, campaign, landing page) and a 30-day results table | Orders, Pixel and ad results |
+| Incomplete orders: mobile typed, order not placed. Call or WhatsApp in one tap | Facebook ads → Incomplete orders |
+| Fake-order check badge on each order; optional no-COD for risky numbers (checked by the server) | Orders, Features on/off |
+| Real Steadfast booking and delivery status (keys kept in the database, Owner/Manager only) | Store settings → Steadfast, Orders |
+| Feature switches: landing pages, incomplete orders, fake-order check, risky COD, WhatsApp button, live chat, wishlist, compare | Website and setup → Features on/off |
+
+New files: `admin-growth.js` (admin tabs), `_redirects` (short `/l/…` links on Cloudflare Pages), `supabase/v6_growth.sql`.
+
+---
+
+## Original demo notes
 
 A working demo of the Scale package and every selected add-on, built as plain HTML, CSS and JavaScript.
 All products, prices, customers, orders, reviews, policies and contact details are **sample data**.

@@ -7,6 +7,11 @@
 
   'use strict';
 
+  // Short ad links: /l/offer-name opens the landing page #/l/offer-name (the ad's ?utm_… stays)
+  (function () {
+    const pm = location.pathname.match(/^\/l\/([a-z0-9-]+)\/?$/i);
+    if (pm && history.replaceState) history.replaceState(null, '', '/' + location.search + '#/l/' + pm[1].toLowerCase());
+  })();
   const R = window.RELAXO_DATA;
   const KEY = 'relaxo-demo-v1';
   const $ = (s, r) => (r || document).querySelector(s);
@@ -67,12 +72,20 @@
       loyalty: { on: true, earnPer100: 1, pointValue: 0.5, minRedeem: 100 },
       gift: { on: true, amounts: [1000, 2000, 5000] },
       steadfast: { on: false, connected: false, keyHint: '', testedAt: '' },
+      features: Object.assign({}, FEATURE_DEFAULTS),
+      pixel: { on: false, id: '' },
     };
     st.returns.policy = returnPolicyDraft(st);
     return st;
   }
+  /* Feature switches (Admin -> Features on/off). New keys get these defaults. */
+  const FEATURE_DEFAULTS = { landing: true, drafts: true, fraud: true, blockRiskyCod: false, riskCancels: 2, whatsappBtn: true, chat: true, wishlist: true, compare: true };
   function migrate(s) {
     if (!s.settings) s.settings = defaultSettings(s);
+    if (!s.settings.features) s.settings.features = Object.assign({}, FEATURE_DEFAULTS);
+    if (!s.settings.pixel) s.settings.pixel = { on: false, id: '' };
+    if (!Array.isArray(s.landings)) s.landings = [];
+    if (!Array.isArray(s.drafts)) s.drafts = [];
     if (s.staff && s.staff[0] && s.staff[0].name === 'Sample owner') Object.assign(s.staff[0], { name: 'Nazmul Hasan', email: 'relaxobeanbaginfo@gmail.com' });
     if (s.site && s.site.phone === '01000-000000') Object.assign(s.site, { address: 'Malancho, Keraniganj, Dhaka', phone: '01873990004', email: 'relaxobeanbag@gmail.com', facebook: 'https://www.facebook.com/share/1DvjqELtTZ/', whatsapp: '8801873990004' });
     if (!s.categories) s.categories = JSON.parse(JSON.stringify(R.CATEGORIES));
@@ -99,6 +112,66 @@
   function track(name, params) {
     state.events.push({ name, params: params || {}, at: new Date().toISOString() });
     if (state.events.length > 2000) state.events.splice(0, state.events.length - 2000);
+    pixelEvent(name, params || {});
+  }
+
+  /* ---------- Facebook Pixel ---------- */
+  let pixelReady = '';
+  function pixelId() { const px = (state.settings && state.settings.pixel) || {}; return px.on && /^\d{6,20}$/.test(String(px.id || '')) ? String(px.id) : ''; }
+  function loadPixel() {
+    const id = pixelId();
+    if (!id || (location.hash || '').indexOf('#/admin') === 0) return;
+    const here = (location.hash || '#/').split('?')[0];
+    if (pixelReady === id) { if (here !== loadPixel.last && typeof window.fbq === 'function') { loadPixel.last = here; window.fbq('track', 'PageView'); } return; }
+    pixelReady = id; loadPixel.last = here;
+    /* Facebook's standard loader */
+    (function (f, b, e, v, n, t, sc) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; sc = b.getElementsByTagName(e)[0]; sc.parentNode.insertBefore(t, sc); })(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+    window.fbq('init', id);
+    window.fbq('track', 'PageView');
+  }
+  function pixelEvent(name, prm) {
+    if (!pixelId() || typeof window.fbq !== 'function') return;
+    const p = prm.productId ? productById(prm.productId) : null;
+    const one = (x) => (x ? { content_ids: [x.id], content_name: x.name, content_type: 'product', value: x.price, currency: 'BDT' } : {});
+    try {
+      if (name === 'view_item') window.fbq('track', 'ViewContent', one(p));
+      else if (name === 'add_to_cart') window.fbq('track', 'AddToCart', Object.assign(one(p), p ? { value: p.price * (prm.qty || 1) } : {}));
+      else if (name === 'begin_checkout') window.fbq('track', 'InitiateCheckout', { num_items: prm.items || 1, value: prm.value || 0, currency: 'BDT' });
+      else if (name === 'search') window.fbq('track', 'Search', { search_string: prm.q || '' });
+      else if (name === 'purchase') window.fbq('track', 'Purchase', { value: prm.value || 0, currency: 'BDT', content_ids: prm.ids || [], content_type: 'product', num_items: prm.n || 1 }, { eventID: prm.orderId });
+    } catch (e) { /* ignore */ }
+  }
+
+  /* ---------- where the visitor came from (Facebook ad, landing page) ---------- */
+  const SRC_KEY = 'relaxo-src';
+  function captureSource() {
+    const q = new URLSearchParams(location.search);
+    const hq = hashParams();
+    const get = (k) => q.get(k) || hq.get(k) || '';
+    const lm = (location.hash || '').match(/^#\/l\/([^/?]+)/);
+    const fbclid = get('fbclid');
+    const src = get('utm_source') || (fbclid ? 'facebook' : '');
+    if (!src && !lm) return;
+    let old = {}; try { old = JSON.parse(localStorage.getItem(SRC_KEY) || '{}'); } catch (e) { /* ignore */ }
+    const s = {
+      source: src || old.source || 'direct', medium: get('utm_medium') || (src ? '' : old.medium || ''), campaign: get('utm_campaign') || (src ? '' : old.campaign || ''),
+      content: get('utm_content') || (src ? '' : old.content || ''), fbclid: fbclid || old.fbclid || '', landing: lm ? decodeURIComponent(lm[1]) : old.landing || '',
+      at: new Date().toISOString(),
+    };
+    if (fbclid) s.fbc = 'fb.1.' + Date.now() + '.' + fbclid;
+    else if (old.fbc) s.fbc = old.fbc;
+    try { localStorage.setItem(SRC_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
+  }
+  function orderSource() {
+    let s = null; try { s = JSON.parse(localStorage.getItem(SRC_KEY) || 'null'); } catch (e) { /* ignore */ }
+    if (!s || Date.now() - new Date(s.at).getTime() > 7 * 864e5) return null; // last ad click in the past 7 days
+    const out = {}; ['source', 'medium', 'campaign', 'content', 'landing'].forEach((k) => { if (s[k]) out[k] = String(s[k]).slice(0, 80); });
+    return Object.keys(out).length ? out : null;
+  }
+  function fbData() {
+    const ck = (n) => { const m = document.cookie.match(new RegExp('(?:^|; )' + n + '=([^;]*)')); return m ? decodeURIComponent(m[1]) : ''; };
+    let s = {}; try { s = JSON.parse(localStorage.getItem(SRC_KEY) || '{}'); } catch (e) { /* ignore */ }
+    return { fbp: ck('_fbp'), fbc: ck('_fbc') || s.fbc || '', ua: navigator.userAgent.slice(0, 400), url: location.href.slice(0, 500) };
   }
   function queueEmail(key, to, subject) {
     const t = state.emailTemplates.find((x) => x.key === key);
@@ -139,6 +212,7 @@
   const variantOf = (p, vid) => p.variants.find((v) => v.id === vid) || p.variants[0];
   const catName = (slug) => (state.categories.find((c) => c.slug === slug) || { name: 'All products' }).name;
   const ST = () => state.settings;
+  const FT = () => Object.assign({}, FEATURE_DEFAULTS, ST().features || {});
   const isBusiness = () => !!(ST().wholesale.on && state.account.business && !state.account.pending);
   const unitPrice = (p, qty) => (isBusiness() && qty >= ST().wholesale.minQty ? Math.round(p.price * (1 - ST().wholesale.pct / 100)) : p.price);
   const MANUAL = { bkash: 'bKash', nagad: 'Nagad', rocket: 'Rocket' };
@@ -165,6 +239,7 @@
     return state.cart.reduce((a, l) => { const p = productById(l.productId); return a + (p ? unitPrice(p, l.qty) * l.qty : 0); }, 0);
   }
   function cartLines() {
+    if (onLanding()) return landingLines();
     const source = state.buyNow ? [state.buyNow] : state.cart;
     return source.map((l) => {
       const p = productById(l.productId);
@@ -174,6 +249,34 @@
       return { l, p, v, unit, total: unit * l.qty };
     }).filter(Boolean);
   }
+
+  /* ---------- ad landing pages: one product, offer price, order form on the same page ---------- */
+  let lpc = null; // { slug, vid, qty, addons: [productId], started }
+  let serverV = 0; // database version; 6 or more checks landing offers on the server
+  const landingBySlug = (slug) => (state.landings || []).find((l) => l.slug === slug);
+  const onLanding = () => !!(lpc && /^#\/l\//.test(location.hash || ''));
+  const lpOffersOk = () => !BE || serverV >= 6;
+  function lpUnit(L, p, isMain) {
+    if (!lpOffersOk()) return p.price;
+    const a = isMain ? null : (L.addons || []).find((x) => x.productId === p.id);
+    const o = Number(isMain ? L.offerPrice : a && a.price) || 0;
+    return o > 0 && o < p.price ? Math.round(o) : p.price;
+  }
+  function landingLines() {
+    const L = landingBySlug(lpc.slug); const p = L && productById(L.productId);
+    if (!p) return [];
+    const v = variantOf(p, lpc.vid);
+    const u = lpUnit(L, p, true);
+    const out = [{ l: { key: v.id, productId: p.id, variantId: v.id, qty: lpc.qty }, p, v, unit: u, total: u * lpc.qty }];
+    (lpc.addons || []).forEach((pid) => {
+      const q = productById(pid); const qv = q && buyVariant(q);
+      if (!qv || qv.stock <= 0 || q.id === p.id) return;
+      const uu = lpUnit(L, q, false);
+      out.push({ l: { key: qv.id, productId: q.id, variantId: qv.id, qty: 1 }, p: q, v: qv, unit: uu, total: uu, addon: true });
+    });
+    return out;
+  }
+  const lpFree = () => { if (!onLanding() || !lpOffersOk()) return false; const L = landingBySlug(lpc.slug); return !!(L && L.freeDelivery); };
 
   /* Totals: coupon, shipping, COD fee, gift card and loyalty points.
      Demo loyalty rule: 1 point per ৳100 spent; 2 points redeem ৳1. */
@@ -197,6 +300,7 @@
       }
     }
     discount = Math.min(discount, subtotal);
+    if (lpFree()) freeShip = true;
     const afterDiscount = subtotal - discount;
 
     const zones = ST().zones;
@@ -230,6 +334,8 @@
 
   function summaryHtml(t) {
     const row = (label, val) => `<div class="tot-row"><dt>${label}</dt><dd>${val}</dd></div>`;
+    const W = onLanding() ? lpT() : { sub: 'Subtotal', del: 'Delivery', freeShort: 'Free', total: 'Total', codFee: 'Cash on delivery fee' };
+    if (onLanding()) return `<dl class="totals">${row(W.sub, money(t.subtotal))}${t.discount ? row('Coupon', '− ' + money(t.discount)) : ''}${row(W.del, t.shipping ? money(t.shipping) : W.freeShort)}${t.codFee ? row(W.codFee, money(t.codFee)) : ''}${row('<strong>' + W.total + '</strong>', '<strong>' + money(t.total) + '</strong>')}</dl>${t.messages.map((m) => `<p class="msg ${m.ok ? 'ok' : 'bad'}">${esc(m.text)}</p>`).join('')}`;
     return `<dl class="totals">
       ${row('Subtotal', money(t.subtotal))}
       ${t.discount ? row('Coupon', '− ' + money(t.discount)) : ''}
@@ -264,7 +370,10 @@
     const t = computeTotals(o);
     if (el) el.innerHTML = summaryHtml(t);
     const go = $('#checkout-go');
-    if (go && !go.disabled) go.textContent = MANUAL[o.payment] ? `Continue to pay ${money(t.total)}` : 'Place order';
+    if (go && !go.disabled) go.textContent = MANUAL[o.payment] ? `${go.dataset.pay || 'Continue to pay'} ${money(t.total)}` : (go.dataset.label || 'Place order');
+    const sb = document.querySelector('.lp-sticky b'); if (sb) sb.textContent = money(t.total);
+    const li = document.getElementById('lp-items'); if (li) li.innerHTML = lpItemsHtml(t.lines);
+    queueDraft(f, t);
     const nx = document.querySelector('.pay-next'); if (nx) nx.hidden = !MANUAL[o.payment];
   }
 
@@ -279,15 +388,18 @@
     const address = String(fd.get('address') || '').trim();
     const po = String(fd.get('po') || '').trim();
     const errs = [];
-    if (!name) errs.push('Enter your name.');
-    if (!/^(\+?880|0)1[3-9]\d{8}$/.test(phone)) errs.push('Enter a valid Bangladeshi mobile number, for example 01XXXXXXXXX.');
+    if (!name) errs.push(f.dataset.quick === '1' ? lpT().errName : 'Enter your name.');
+    if (!/^(\+?880|0)1[3-9]\d{8}$/.test(phone)) errs.push(f.dataset.quick === '1' ? lpT().errPhone : 'Enter a valid Bangladeshi mobile number, for example 01XXXXXXXXX.');
     const division = String(fd.get('division') || ''), district = String(fd.get('district') || ''), upazila = String(fd.get('upazila') || '');
-    if (o.delivery === 'delivery' && window.BD_GEO) {
+    const quick = f.dataset.quick === '1';
+    const note = String(fd.get('note') || '').trim().slice(0, 300);
+    if (o.delivery === 'delivery' && window.BD_GEO && !quick) {
       if (!division) errs.push('Choose your division.');
       else if (!district) errs.push('Choose your district.');
       else if (!upazila) errs.push('Choose your upazila or thana.');
     }
-    if (o.delivery === 'delivery' && !address) errs.push('Type your exact delivery address: house, road, village or area.');
+    if (o.delivery === 'delivery' && !address) errs.push(quick ? lpT().errAddr : 'Type your exact delivery address: house, road, village or area.');
+    if (quick && address && address.length < 8) errs.push(lpT().errAddr);
     if (o.payment === 'po' && !isBusiness()) errs.push('Purchase orders are for approved business accounts.');
     if (o.payment === 'po' && !po) errs.push('Enter your PO number.');
     let manual = null;
@@ -304,12 +416,13 @@
       if (box) { box.innerHTML = errs.map((e) => `<p>${esc(e)}</p>`).join(''); box.focus(); }
       return;
     }
-    const geo = o.delivery === 'delivery' ? { division, district, upazila } : {};
-    const fullAddress = o.delivery === 'delivery' ? [address, upazila, district, division ? division + ' Division' : ''].filter(Boolean).join(', ') : '';
-    state.lastAddress = o.delivery === 'delivery' ? { division, district, upazila, address } : state.lastAddress;
+    const geo = o.delivery === 'delivery' && !quick ? { division, district, upazila } : {};
+    const fullAddress = o.delivery === 'delivery' ? (quick ? address : [address, upazila, district, division ? division + ' Division' : ''].filter(Boolean).join(', ')) : '';
+    if (!quick) state.lastAddress = o.delivery === 'delivery' ? { division, district, upazila, address } : state.lastAddress;
+    const extra = { note, source: orderSource(), landing: onLanding() ? lpc.slug : null, fb: fbData(), draftSession: FT().drafts ? draftId() : null };
     if (MANUAL[o.payment] && !pay) return openPaySheet(f, o.payment, t.total, phone);
 
-    if (BE && BE.hasPublic) return placeOrderServer(f, { o, lines, t, name, phone, email, address: fullAddress, geo, manual });
+    if (BE && BE.hasPublic) return placeOrderServer(f, { o, lines, t, name, phone, email, address: fullAddress, geo, manual, extra });
     if ((window.RELAXO_BE && window.RELAXO_BE.offline) || (BE && !BE.hasPublic)) { if (pay) closePaySheet(); if (box) { box.innerHTML = '<p>We cannot reach our server right now. Check your internet and refresh the page, then try again.</p>'; box.focus(); } return; }
 
     lines.forEach((x) => { x.v.stock -= x.l.qty; });
@@ -328,11 +441,14 @@
       loyaltyUsed: t.loyaltyUsed, total: t.total, payment: PAY[o.payment] || o.payment, paymentStatus: payStatus,
       status: 'Placed', timeline: [{ status: 'Placed', at: today() }], poNumber: o.payment === 'po' ? po : null,
       manualPay: manual ? Object.assign(manual, { amount: t.total }) : null,
+      note: extra.note, source: extra.source, landing: extra.landing,
     };
     state.orders.unshift(order);
-    if (state.buyNow) state.buyNow = null; else state.cart = [];
+    const dr = (state.drafts || []).find((d) => d.session_id === extra.draftSession); if (dr) Object.assign(dr, { status: 'converted', order_id: id });
+    newDraftId();
+    if (onLanding()) lpc = null; else if (state.buyNow) state.buyNow = null; else state.cart = [];
     state.cartCoupon = '';
-    track('purchase', { orderId: id, value: t.total });
+    track('purchase', { orderId: id, value: t.total, ids: order.items.map((x) => x.productId), n: order.items.reduce((a, x) => a + x.qty, 0) });
     queueEmail('order_confirmation', email || phone, `Order ${id} received`);
     fireWebhook('order.created', { orderId: id, total: t.total });
     save();
@@ -343,7 +459,7 @@
   }
 
   async function placeOrderServer(f, c) {
-    const { o, lines, t, name, phone, email, address, geo, manual } = c;
+    const { o, lines, t, name, phone, email, address, geo, manual, extra } = c;
     const btn = f.querySelector('button[type=submit]');
     const box = $('#form-errors');
     if (btn) { btn.disabled = true; btn.textContent = 'Placing your order…'; }
@@ -359,15 +475,20 @@
       total: t.total,
       manualPay: manual ? { method: manual.method, to: manual.to, sender: manual.sender, trxId: manual.trxId } : null,
     };
+    if (extra.note) payload.note = extra.note;
+    if (extra.source) payload.source = extra.source;
+    if (extra.landing && serverV >= 6) payload.landing = extra.landing;
+    if (serverV >= 6) { payload.fb = extra.fb; if (extra.draftSession) payload.draftSession = extra.draftSession; }
     try {
       const order = await BE.placeOrder(payload);
       order.customer = payload.customer;
       state.orders = state.orders.filter((x) => x.id !== order.id);
       state.orders.unshift(order);
       lines.forEach((x) => { x.v.stock = Math.max(0, x.v.stock - x.l.qty); });
-      if (state.buyNow) state.buyNow = null; else state.cart = [];
+      if (onLanding()) lpc = null; else if (state.buyNow) state.buyNow = null; else state.cart = [];
       state.cartCoupon = '';
-      track('purchase', { orderId: order.id, value: order.total });
+      newDraftId();
+      track('purchase', { orderId: order.id, value: order.total, ids: payload.items.map((x) => x.productId), n: payload.items.reduce((a, x) => a + x.qty, 0) });
       try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
       let acctNote = '';
       try { await BE.customerAfterOrder(order.id, phone); acctNote = ' See it any time in <a href="#/account">My account</a>.'; acct = { data: null, loading: false, error: '' }; }
@@ -378,7 +499,7 @@
       location.hash = '#/order/' + order.id;
       render();
     } catch (e) {
-      if (btn) { btn.disabled = false; btn.textContent = manual ? `Continue to pay ${money(t.total)}` : 'Place order'; }
+      if (btn) { btn.disabled = false; btn.textContent = manual ? `${btn.dataset.pay || 'Continue to pay'} ${money(t.total)}` : (btn.dataset.label || 'Place order'); }
       if (manual && paySheet) return paySheetError(e.message);
       if (box) { box.innerHTML = `<p>${esc(e.message)}</p>`; box.focus(); }
     }
@@ -929,7 +1050,7 @@
   function checkoutPage() {
     const lines = cartLines();
     if (!lines.length) return cartEmpty();
-    track('begin_checkout', { items: lines.length });
+    track('begin_checkout', { items: lines.reduce((a, x) => a + x.l.qty, 0), value: lines.reduce((a, x) => a + x.total, 0) });
     setMeta('Checkout | Relaxo', 'Checkout with cash on delivery or test-mode payments.');
     const acc = state.account;
     const cust = BE && BE.customer();
@@ -1351,6 +1472,210 @@
       </div>`;
   }
 
+  /* ---------- incomplete checkouts: phone typed but no order ---------- */
+  function draftId() {
+    let d = ''; try { d = sessionStorage.getItem('relaxo-draft') || ''; } catch (e) { /* ignore */ }
+    if (!d) { d = 'D' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); try { sessionStorage.setItem('relaxo-draft', d); } catch (e) { /* ignore */ } }
+    return d;
+  }
+  function newDraftId() { try { sessionStorage.removeItem('relaxo-draft'); } catch (e) { /* ignore */ } }
+  let draftTimer = null; let draftLast = '';
+  function queueDraft(f, t) {
+    if (!FT().drafts || !f) return;
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => {
+      const fd = new FormData(f);
+      const phone = String(fd.get('phone') || '').replace(/[\s-]/g, '');
+      if (!/^(\+?880|0)1[3-9]\d{8}$/.test(phone)) return;
+      const name = String(fd.get('name') || '').trim().slice(0, 80);
+      const data = {
+        items: t.lines.map((x) => ({ productId: x.p.id, name: x.p.name, label: x.v.label, qty: x.l.qty, unit: x.unit })),
+        total: t.total, address: String(fd.get('address') || '').trim().slice(0, 300), zone: String(fd.get('zone') || ''),
+        district: String(fd.get('district') || ''), landing: onLanding() ? lpc.slug : '', source: orderSource(), page: (location.hash || '#/').slice(0, 120),
+      };
+      const sig = JSON.stringify([phone, name, data]);
+      if (sig === draftLast) return;
+      draftLast = sig;
+      const id = draftId();
+      if (BE) { if (BE.saveDraft) BE.saveDraft(id, phone, name, data).catch(() => {}); return; }
+      const ex = state.drafts.find((d) => d.session_id === id);
+      if (ex && ex.status !== 'open') return;
+      if (ex) Object.assign(ex, { phone, name, data, updated_at: new Date().toISOString() });
+      else state.drafts.unshift({ session_id: id, phone, name, data, status: 'open', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+      state.drafts = state.drafts.slice(0, 300);
+      save();
+    }, 1200);
+  }
+
+  const LP_TXT = {
+    bn: {
+      order: 'অর্ডার করুন', formTitle: 'অর্ডার করতে নিচের ফর্মটি পূরণ করুন', noAdvance: 'অগ্রিম কোনো টাকা লাগবে না। পণ্য হাতে পেয়ে টাকা দিন।',
+      name: 'আপনার নাম', phone: 'মোবাইল নম্বর', address: 'সম্পূর্ণ ঠিকানা', addressPh: 'বাসা/রোড, এলাকা, থানা, জেলা', area: 'ডেলিভারি এলাকা', pay: 'পেমেন্ট',
+      qty: 'পরিমাণ', option: 'রং বা সাইজ বেছে নিন', addons: 'সাথে নিতে পারেন', place: 'অর্ডার কনফার্ম করুন', payNext: 'পেমেন্ট করুন',
+      endsIn: 'অফার শেষ হতে বাকি', days: 'দিন', hrs: 'ঘণ্টা', min: 'মিনিট', sec: 'সেকেন্ড', reviews: 'ক্রেতাদের মতামত', faq: 'সাধারণ জিজ্ঞাসা',
+      call: 'কল করুন', why: 'কেন এটি নেবেন', total: 'মোট', free: 'ফ্রি ডেলিভারি', save: 'সাশ্রয়', ended: 'এই অফারটি এখন বন্ধ আছে',
+      toShop: 'সব পণ্য দেখুন', cod: 'ক্যাশ অন ডেলিভারি', check: 'দেখে নিয়ে পেমেন্ট', fast: 'সারা দেশে ডেলিভারি', note: 'বিশেষ কিছু বলতে চাইলে (ঐচ্ছিক)',
+      items: 'আপনার অর্ডার', guarantee: 'আমাদের প্রতিশ্রুতি', video: 'ভিডিও', gallery: 'ছবি',
+      errName: 'আপনার নাম লিখুন।', errPhone: 'সঠিক মোবাইল নম্বর দিন, যেমন 01XXXXXXXXX।', errAddr: 'সম্পূর্ণ ঠিকানা লিখুন: বাসা/রোড, এলাকা, থানা, জেলা।',
+      stockLeft: (n) => `মাত্র ${n}টি বাকি আছে`, wa: 'WhatsApp-এ অর্ডার',
+      sub: 'পণ্যের দাম', del: 'ডেলিভারি চার্জ', freeShort: 'ফ্রি', codFee: 'ক্যাশ অন ডেলিভারি চার্জ', withDel: 'মোট, ডেলিভারি সহ',
+    },
+    en: {
+      order: 'Order now', formTitle: 'Fill in the form to order', noAdvance: 'No advance payment. Pay when it arrives.',
+      name: 'Your name', phone: 'Mobile number', address: 'Full address', addressPh: 'House/road, area, thana, district', area: 'Delivery area', pay: 'Payment',
+      qty: 'Quantity', option: 'Choose a colour or size', addons: 'Add to your order', place: 'Confirm order', payNext: 'Continue to pay',
+      endsIn: 'Offer ends in', days: 'days', hrs: 'hours', min: 'min', sec: 'sec', reviews: 'What customers say', faq: 'Questions', call: 'Call us',
+      why: 'Why you will love it', total: 'Total', free: 'Free delivery', save: 'Save', ended: 'This offer is not running right now', toShop: 'See all products',
+      cod: 'Cash on delivery', check: 'Check, then pay', fast: 'Delivery all over Bangladesh', note: 'Anything else? (optional)', items: 'Your order',
+      guarantee: 'Our promise', video: 'Video', gallery: 'Photos',
+      errName: 'Enter your name.', errPhone: 'Enter a valid mobile number, for example 01XXXXXXXXX.', errAddr: 'Type your full address: house/road, area, thana, district.',
+      stockLeft: (n) => `Only ${n} left`, wa: 'Order on WhatsApp',
+      sub: 'Subtotal', del: 'Delivery', freeShort: 'Free', codFee: 'Cash on delivery fee', withDel: 'Total with delivery',
+    },
+  };
+  const lpT = () => { const L = lpc && landingBySlug(lpc.slug); return LP_TXT[(L && L.lang) || 'bn'] || LP_TXT.bn; };
+  const LP_SECTIONS = ['hero', 'countdown', 'video', 'benefits', 'gallery', 'reviews', 'guarantee', 'faq', 'order'];
+  function lpVideo(url) {
+    const u = String(url || '').trim();
+    let m = u.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/);
+    if (m) return `<div class="lp-video"><iframe src="https://www.youtube-nocookie.com/embed/${esc(m[1])}?rel=0" title="Video" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div>`;
+    if (/facebook\.com|fb\.watch/.test(u)) return `<div class="lp-video"><iframe src="https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(u)}&show_text=false" title="Video" loading="lazy" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div>`;
+    if (/\.(mp4|webm)(\?|$)/i.test(u)) return `<div class="lp-video"><video src="${esc(u)}" controls playsinline preload="metadata"></video></div>`;
+    return '';
+  }
+  function lpCountEnd(L) {
+    const c = L.countdown || {};
+    if (c.mode === 'date' && c.end) { const t = new Date(c.end).getTime(); return t > Date.now() ? t : 0; }
+    if (c.mode === 'evergreen') {
+      const k = 'relaxo-lp-end-' + L.slug; const ms = Math.max(1, Number(c.hours) || 24) * 36e5;
+      let t = 0; try { t = Number(localStorage.getItem(k)) || 0; } catch (e) { /* ignore */ }
+      if (t < Date.now()) { t = Date.now() + ms; try { localStorage.setItem(k, String(t)); } catch (e) { /* ignore */ } }
+      return t;
+    }
+    return 0;
+  }
+  let lpTimer = null;
+  function lpTick() {
+    const els = document.querySelectorAll('.lp-count[data-end]');
+    if (!els.length) { clearInterval(lpTimer); lpTimer = null; return; }
+    els.forEach((el) => {
+      const left = Math.max(0, Number(el.dataset.end) - Date.now());
+      const parts = [Math.floor(left / 864e5), Math.floor(left / 36e5) % 24, Math.floor(left / 6e4) % 60, Math.floor(left / 1e3) % 60];
+      el.querySelectorAll('b').forEach((b, i) => { b.textContent = String(parts[i]).padStart(2, '0'); });
+    });
+  }
+  function lpItemsHtml(lines) {
+    return lines.map((x) => `<li><span class="sum-pic">${productPic(x.p)}<b>${x.l.qty}</b></span><span class="sum-name">${esc(x.p.name)}${x.v.label !== 'Standard' ? `<small>${esc(x.v.label)}</small>` : ''}</span><span class="sum-price">${money(x.total)}</span></li>`).join('');
+  }
+  function lpPick(L, p) {
+    const T = lpT();
+    const v = variantOf(p, lpc.vid);
+    const vs = p.variants;
+    return `${vs.length > 1 ? `<p class="lp-lbl">${T.option}</p><div class="lp-vars">${vs.map((x) => `<button type="button" class="lp-var${x.id === v.id ? ' on' : ''}" data-action="lp-var" data-vid="${esc(x.id)}" ${x.stock > 0 ? '' : 'disabled'}>${x.hex ? `<i style="background:${esc(x.hex)}"></i>` : ''}${esc(x.label)}</button>`).join('')}</div>` : ''}
+      <div class="lp-qrow"><span class="lp-lbl">${T.qty}</span><div class="stepper" role="group" aria-label="${T.qty}"><button type="button" data-action="lp-qty" data-d="-1" aria-label="−">−</button><input value="${lpc.qty}" readonly aria-label="${T.qty}"><button type="button" data-action="lp-qty" data-d="1" aria-label="+">+</button></div></div>
+      ${(L.addons || []).length ? `<p class="lp-lbl">${T.addons}</p><div class="lp-addons">${L.addons.map((a) => { const q = productById(a.productId); if (!q || q.id === p.id) return ''; const qv = buyVariant(q); const out = !qv || qv.stock <= 0; const u = lpUnit(L, q, false); return `<label class="lp-addon${out ? ' out' : ''}"><input type="checkbox" name="lp-addon" value="${esc(q.id)}" ${lpc.addons.includes(q.id) ? 'checked' : ''} ${out ? 'disabled' : ''}><span class="lp-add-pic">${productPic(q)}</span><span class="lp-add-name">${esc(q.name)}${a.note ? `<small>${esc(a.note)}</small>` : ''}</span><span class="lp-add-price">+ ${money(u)}${u < q.price ? ` <s>${money(q.price)}</s>` : ''}</span></label>`; }).join('')}</div>` : ''}`;
+  }
+  function lpRefresh() {
+    const L = lpc && landingBySlug(lpc.slug); const p = L && productById(L.productId);
+    if (!p) return;
+    const box = document.querySelector('.lp-pick'); if (box) box.innerHTML = lpPick(L, p);
+    const v = variantOf(p, lpc.vid);
+    const img = document.querySelector('.lp-hero-img'); if (img && v.image) img.innerHTML = photo(v.image, p.name);
+    const f = document.getElementById('checkout-form'); if (f) updateSummary(f);
+  }
+  function landingPage(m) {
+    const slug = decodeURIComponent(m[1]);
+    const L = landingBySlug(slug);
+    const staff = BE ? !!BE.role : !!sessionStorage.getItem('relaxo-admin-role');
+    const p = L && productById(L.productId);
+    if (!L || !p || !FT().landing || (L.active === false && !staff)) {
+      setMeta('Offer | Relaxo', '');
+      const T = LP_TXT[(L && L.lang) || 'bn'];
+      return `<section class="empty-state lp-ended"><h1>${T.ended}</h1><p><a class="btn" href="#/shop">${T.toShop}</a></p></section>`;
+    }
+    if (!lpc || lpc.slug !== slug) {
+      const first = p.variants.find((x) => x.stock > 0) || p.variants[0];
+      lpc = { slug, vid: first.id, qty: 1, addons: [], started: false };
+      track('view_item', { productId: p.id, landing: slug });
+      let seen = false; try { seen = sessionStorage.getItem('relaxo-lpv-' + slug) === '1'; sessionStorage.setItem('relaxo-lpv-' + slug, '1'); } catch (e) { /* ignore */ }
+      if (!seen && !staff) {
+        if (BE) { if (BE.landingView) BE.landingView(slug).catch(() => {}); }
+        else { state.landingViews = state.landingViews || {}; state.landingViews[slug] = (state.landingViews[slug] || 0) + 1; save(); }
+      }
+    }
+    const T = lpT();
+    setMeta(`${L.headline || p.name} | ${ST().businessName || 'Relaxo'}`, L.subheadline || p.description || '');
+    const v = variantOf(p, lpc.vid);
+    const unit = lpUnit(L, p, true);
+    const regular = unit < p.price ? p.price : (p.compareAt && p.compareAt > p.price ? p.compareAt : 0);
+    const off = regular ? Math.round((1 - unit / regular) * 100) : 0;
+    const stock = stockOf(p);
+    const imgs = (L.images && L.images.length ? L.images : p.images || []).filter(Boolean);
+    const heroImg = imgs[0] ? photo(imgs[0], p.name) : productPic(p, v.hex);
+    const end = lpCountEnd(L);
+    const ph = state.site.phone || '';
+    const reviewsText = (L.testimonials || []).filter((r) => r && r.text);
+    const autoReviews = L.autoReviews === false ? [] : reviewsFor(p.id).slice(0, 6);
+    const shots = (L.reviewImages || []).filter(Boolean);
+    const firstPay = (payOptions()[0] || ['cod'])[0];
+    const codOn = payOptions().some(([k]) => k === 'cod');
+    const t = computeTotals({ zone: (ST().zones[0] || {}).zone, delivery: 'delivery', payment: firstPay });
+    const cta = esc(L.cta || T.order);
+    const go = `<button type="button" class="btn lp-cta" data-action="lp-go">${cta}</button>`;
+    const S = {
+      hero: () => `<section class="lp-hero">
+        <div class="lp-hero-img">${heroImg}${L.badge ? `<span class="lp-badge">${esc(L.badge)}</span>` : off ? `<span class="lp-badge">-${off}%</span>` : ''}</div>
+        <div class="lp-hero-text">
+          <h1>${esc(L.headline || p.name)}</h1>
+          ${L.subheadline ? `<p class="lp-sub">${esc(L.subheadline)}</p>` : ''}
+          <p class="lp-price"><strong>${money(unit)}</strong>${regular ? ` <s>${money(regular)}</s> <span class="lp-save">${T.save} ${money(regular - unit)}</span>` : ''}</p>
+          ${L.stockNote ? `<p class="lp-stock">${esc(L.stockNote)}</p>` : stock > 0 && stock <= 10 ? `<p class="lp-stock">${T.stockLeft(stock)}</p>` : ''}
+          ${go}
+          <ul class="lp-trust"><li>${codOn ? T.cod : T.fast}</li><li>${L.freeDelivery && lpOffersOk() ? T.free : T.check}</li>${ph ? `<li><a href="tel:${esc(ph)}">${T.call}: ${esc(ph)}</a></li>` : `<li>${T.fast}</li>`}</ul>
+        </div></section>`,
+      countdown: () => (end ? `<section class="lp-countdown"><p>${T.endsIn}</p><div class="lp-count" data-end="${end}">${[T.days, T.hrs, T.min, T.sec].map((u) => `<span><b>00</b><small>${u}</small></span>`).join('')}</div></section>` : ''),
+      video: () => (L.videoUrl ? `<section class="lp-sec">${lpVideo(L.videoUrl)}</section>` : ''),
+      benefits: () => { const b = (L.benefits || []).filter(Boolean); return b.length ? `<section class="lp-sec lp-benefits"><h2>${esc(L.benefitsTitle || T.why)}</h2><ul>${b.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${go}</section>` : ''; },
+      gallery: () => (imgs.length > 1 ? `<section class="lp-sec"><div class="lp-gallery">${imgs.slice(1, 9).map((src) => photo(src, p.name)).join('')}</div></section>` : ''),
+      reviews: () => (reviewsText.length || autoReviews.length || shots.length ? `<section class="lp-sec lp-reviews"><h2>${T.reviews}</h2>
+        ${shots.length ? `<div class="lp-shots">${shots.map((src) => photo(src, T.reviews)).join('')}</div>` : ''}
+        <div class="lp-quotes">${reviewsText.map((r) => `<blockquote><p class="stars">${starText(Math.max(1, Math.min(5, Number(r.rating) || 5)))}</p><p>${esc(r.text)}</p>${r.name ? `<cite>${esc(r.name)}</cite>` : ''}</blockquote>`).join('')}${autoReviews.map((r) => `<blockquote><p class="stars">${starText(r.rating)}</p><p>${esc(r.text)}</p><cite>${esc(r.author)}</cite></blockquote>`).join('')}</div>${go}</section>` : ''),
+      guarantee: () => (L.guarantee ? `<section class="lp-sec lp-guarantee"><h2>${T.guarantee}</h2><p>${esc(L.guarantee).replace(/\n/g, '<br>')}</p></section>` : ''),
+      faq: () => { const q = (L.faq || []).filter((x) => x && x.q); return q.length ? `<section class="lp-sec lp-faq"><h2>${T.faq}</h2>${q.map((x) => `<details><summary>${esc(x.q)}</summary><p>${esc(x.a || '')}</p></details>`).join('')}</section>` : ''; },
+      order: () => `<section class="lp-order" id="lp-order">
+        <h2>${esc(L.formTitle || T.formTitle)}</h2>
+        ${codOn ? `<p class="lp-note">${T.noAdvance}</p>` : ''}
+        <div class="lp-box">
+          <div class="lp-pick">${lpPick(L, p)}</div>
+          <form class="stack lp-form" id="checkout-form" data-form="checkout" data-quick="1" novalidate>
+            <input type="hidden" name="delivery" value="delivery">
+            <label>${T.name} <input name="name" required autocomplete="name" value="${esc((BE && BE.customer() && BE.customer().name) || '')}"></label>
+            <label>${T.phone} <input name="phone" type="tel" inputmode="numeric" required autocomplete="tel" placeholder="01XXXXXXXXX" value="${esc((BE && BE.customer() && BE.customer().phone) || '')}"></label>
+            <label>${T.address} <textarea name="address" rows="2" required autocomplete="street-address" placeholder="${T.addressPh}"></textarea></label>
+            <fieldset class="lp-zones"><legend>${T.area}</legend>${ST().zones.map((z, i) => `<label class="radio lp-zone"><input type="radio" name="zone" value="${esc(z.zone)}" ${i === 0 ? 'checked' : ''}><span>${esc(z.zone)}</span><b>${ST().freeAll || (L.freeDelivery && lpOffersOk()) || !Number(z.fee) ? T.free : money(z.fee)}</b></label>`).join('')}</fieldset>
+            <fieldset><legend>${T.pay}</legend><div class="pay-opts">${payOptions().map(([k, l]) => `<label class="radio pay-opt pay-${k}"><input type="radio" name="payment" value="${k}" ${k === firstPay ? 'checked' : ''}><span class="pay-name">${payLogo(k) ? `<img class="pay-opt-logo" src="${esc(payLogo(k))}" alt="${esc(l)}">${k === 'cod' ? `<span class="pay-cod-text">${esc(T.cod)}</span>` : ''}` : esc(l)}</span></label>`).join('')}</div></fieldset>
+            <label class="lp-notefield">${T.note} <input name="note" maxlength="300" autocomplete="off"></label>
+            <div class="lp-sum"><p class="lp-lbl">${T.items}</p><ul class="sum-items" id="lp-items">${lpItemsHtml(t.lines)}</ul><div id="summary">${summaryHtml(t)}</div></div>
+            <div id="form-errors" class="errors" role="alert" tabindex="-1"></div>
+            <button class="btn lp-submit" type="submit" id="checkout-go" data-label="${esc(T.place)}" data-pay="${esc(T.payNext)}">${MANUAL[firstPay] ? `${T.payNext} ${money(t.total)}` : T.place}</button>
+          </form>
+        </div></section>`,
+    };
+    const order = (L.sections && L.sections.length ? L.sections : LP_SECTIONS).filter((k) => S[k] && !(L.hidden || []).includes(k));
+    if (!order.includes('order')) order.push('order');
+    const waNo = String(state.site.whatsapp || '').replace(/[^0-9]/g, '');
+    return `${L.active === false ? '<p class="notice">This landing page is turned off. Only staff can see it.</p>' : ''}
+      <div class="lp lp-${esc(L.theme || 'classic')}" ${L.lang === 'en' ? '' : 'lang="bn"'}>
+        ${order.map((k) => S[k]()).join('')}
+        ${L.showWhatsapp !== false && waNo ? `<p class="lp-wa"><a class="btn ghost" href="https://wa.me/${waNo}?text=${encodeURIComponent((L.lang === 'en' ? 'I want to order: ' : 'আমি অর্ডার করতে চাই: ') + p.name)}" target="_blank" rel="noopener">${T.wa}</a></p>` : ''}
+      </div>
+      <div class="lp-sticky"><span><b>${money(t.total)}</b><small>${T.withDel}</small></span><button type="button" class="btn" data-action="lp-go">${cta}</button></div>`;
+  }
+  function lpHeader() {
+    const ph = state.site.phone || '';
+    return `<div class="lp-head"><a href="#/" class="lp-logo"><img src="/logo-wide.jpg" alt="${esc(ST().businessName || 'Relaxo Bean Bag')}"></a>${ph ? `<a class="lp-call" href="tel:${esc(ph)}">${esc(ph)}</a>` : ''}</div>`;
+  }
+
   function notFound(msg) {
     setMeta('Not found | Relaxo', 'Page not found.');
     return `<section class="empty-state"><h1>Page not found</h1><p>${esc(msg || '')}</p><p><a href="#/">Back to home</a></p></section>`;
@@ -1373,6 +1698,7 @@
     [/^#\/gift-cards$/, giftCardsPage],
     [/^#\/business$/, businessPage],
     [/^#\/campaign\/([^/?]+)$/, campaignPage],
+    [/^#\/l\/([^/?]+)(?:\?.*)?$/, landingPage],
     [/^#\/policy\/([^/?]+)$/, policyPage],
     [/^#\/contact$/, contactPage],
   ];
@@ -1396,7 +1722,11 @@
     const unread = chatOpen ? 0 : Math.max(0, replies - chatSeen);
     const typed = $('#chat-input') ? $('#chat-input').value : '';
     const fmt = (iso) => { try { return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } };
-    el.innerHTML = `<div class="chat">
+    const waNo = String(state.site.whatsapp || '').replace(/[^0-9]/g, '');
+    const lpP = onLanding() && productById((landingBySlug(lpc.slug) || {}).productId);
+    const wa = FT().whatsappBtn && waNo && !(onLanding() && landingBySlug(lpc.slug).showWhatsapp === false) ? `<a class="wa-fab" href="https://wa.me/${waNo}${lpP ? '?text=' + encodeURIComponent('আমি অর্ডার করতে চাই: ' + lpP.name) : ''}" target="_blank" rel="noopener" aria-label="WhatsApp"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z"/></svg></a>` : '';
+    if (!FT().chat || (onLanding() && !chatOpen)) { el.innerHTML = wa ? `<div class="chat">${wa}</div>` : ''; return; }
+    el.innerHTML = `<div class="chat">${wa}
       ${chatOpen ? `<div class="chat-panel" role="dialog" aria-label="Live chat with Relaxo">
         <div class="chat-head"><img src="logo.jpg" alt=""><div><strong>Relaxo support</strong><span class="${online ? 'on' : 'off'}">${online ? 'Online now' : 'Offline. We reply when we are back.'}</span></div><button class="link" data-action="chat-toggle" aria-label="Close chat">✕</button></div>
         <div class="chat-log" aria-live="polite">
@@ -1440,8 +1770,17 @@
       return;
     }
     document.body.classList.remove('in-admin');
-    $('#header').innerHTML = header();
-    $('#footer').innerHTML = footer();
+    const fts = FT();
+    document.body.classList.toggle('no-wish', !fts.wishlist);
+    document.body.classList.toggle('no-compare', !fts.compare);
+    const lpm = h.match(/^#\/l\/([^/?]+)/);
+    const lpL = lpm && fts.landing ? landingBySlug(decodeURIComponent(lpm[1])) : null;
+    const lpMin = !!(lpL && lpL.minimal !== false);
+    document.body.classList.toggle('on-lp', !!lpm);
+    $('#header').innerHTML = lpMin ? lpHeader() : header();
+    $('#footer').innerHTML = lpMin ? `<p class="lp-foot">© ${new Date().getFullYear()} ${esc(ST().businessName || 'Relaxo Bean Bag')} · <a href="#/policy/returns">Returns</a> · <a href="#/contact">Contact</a></p>` : footer();
+    if (!lpm) lpc = null;
+    loadPixel();
     let html = null;
     for (const [re, fn] of ROUTES) {
       const m = h.match(re);
@@ -1452,7 +1791,8 @@
     flash = '';
     $('#app').innerHTML = note + html;
     const bag = $('#bag');
-    if (bag) {
+    if (bag && lpMin) bag.innerHTML = '';
+    else if (bag) {
       const n = state.cart.reduce((a, l) => a + l.qty, 0);
       const here = location.hash || '#/';
       const on = (h) => (here.indexOf(h) === 0 ? ' class="on"' : '');
@@ -1461,6 +1801,9 @@
     startSlider();
     startStrip();
     renderChat();
+    if (document.querySelector('.lp-count[data-end]') && !lpTimer) { lpTick(); lpTimer = setInterval(lpTick, 1000); }
+    const lpo = document.getElementById('lp-order'); const lps = document.querySelector('.lp-sticky');
+    if (lpo && lps && 'IntersectionObserver' in window) new IntersectionObserver((es) => { lps.hidden = es[0].isIntersecting; }, { rootMargin: '0px 0px -30% 0px' }).observe(lpo);
   }
 
   const ACTIONS = {
@@ -1557,6 +1900,16 @@
     },
     install() { if (!deferredInstall) return; deferredInstall.prompt(); deferredInstall = null; render(); },
     'chat-toggle'() { chatOpen = !chatOpen; renderChat(); if (BE && chatOpen) BE.chatPull(state, chatSession()).then((n) => { if (n) renderChat(); }); },
+    'lp-var'(el) { if (!lpc) return; lpc.vid = el.dataset.vid; lpRefresh(); },
+    'lp-qty'(el) {
+      if (!lpc) return;
+      const L = landingBySlug(lpc.slug); const p = L && productById(L.productId); if (!p) return;
+      const v = variantOf(p, lpc.vid); const max = Math.max(1, Math.min(Number(L.maxQty) || 10, v.stock));
+      const next = lpc.qty + parseInt(el.dataset.d, 10);
+      if (next > max) return toast(v.stock <= max ? `Only ${v.stock} left in stock.` : `Up to ${max} per order.`);
+      lpc.qty = Math.max(1, next); lpRefresh();
+    },
+    'lp-go'() { const o = document.getElementById('lp-order'); if (o) { o.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(() => { const i = o.querySelector('input[name=name]'); if (i) i.focus({ preventScroll: true }); }, 500); } },
     'pdp-photo'(el) { const box = document.querySelector('.pdp-img'); if (box) box.innerHTML = photo(el.dataset.src, 'Product photo'); },
   };
 
@@ -1787,6 +2140,10 @@
         const note = f.querySelector('.zone-note'); if (note) note.innerHTML = zoneNote(f.district.value);
       }
     }
+    if (t && t.name === 'lp-addon' && lpc) {
+      lpc.addons = [...document.querySelectorAll('input[name=lp-addon]:checked')].map((x) => x.value);
+      const f = document.getElementById('checkout-form'); if (f) updateSummary(f);
+    }
     if (t && t.name === 'variant') {
       const m = (location.hash || '').match(/^#\/product\/([^/?]+)/);
       const p = m && productBySlug(decodeURIComponent(m[1]));
@@ -1798,6 +2155,7 @@
   ['input', 'change'].forEach((evt) => document.addEventListener(evt, (e) => {
     const f = e.target.closest && e.target.closest('form[data-form="checkout"]');
     if (f) updateSummary(f);
+    if (f && onLanding() && !lpc.started) { lpc.started = true; const ls = landingLines(); track('begin_checkout', { items: ls.reduce((a, x) => a + x.l.qty, 0), value: ls.reduce((a, x) => a + x.total, 0) }); }
   }));
   window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; render(); });
@@ -1821,18 +2179,22 @@
     DEFAULT_SLIDES, defaultSite, art,
     money, esc, today, track, save, render, toast, replaceState, reset: () => replaceState(R.seed()),
     productById, stockOf, computeTotals, queueEmail, fireWebhook, isBusiness, returnPolicyDraft, defaultSettings,
+    FT, FEATURE_DEFAULTS, LP_SECTIONS, landingBySlug, get serverV() { return serverV; },
     BE, storeImage: (src, folder) => (BE && BE.role ? BE.storeImage(src, folder) : Promise.resolve(src)),
     setState: (s) => { state = s; },
     setFlash(h) { flash = h; },
   };
 
   if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
-    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
   }
   async function boot() {
+    captureSource();
     if (BE) {
       const app = $('#app'); if (app) app.innerHTML = '<p class="loading">Loading the shop…</p>';
       try { await BE.loadPublic(state); } catch (e) { console.warn('Could not load the shop data', e); }
+      migrate(state);
+      try { serverV = BE.version ? await BE.version() : 0; } catch (e) { serverV = 0; }
       try { await BE.restoreSession(state); } catch (e) { console.warn(e); }
       // live chat for customers: check for replies
       setInterval(() => {
