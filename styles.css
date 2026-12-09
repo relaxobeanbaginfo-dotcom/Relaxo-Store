@@ -1499,3 +1499,40 @@ a.crumb:hover { background: var(--navy); color: var(--cream); border-color: var(
   .on-cart .chat { bottom: 140px; }
   .on-cart #app { padding-bottom: 150px; }
 }
+
+/* ===== Dec 10: footer redesign (clean, standard layout + "Made by Forma") ===== */
+.ft { max-width: var(--max); margin: 0 auto; padding: 44px var(--gutter) 0; color: #4A5165; }
+.ft-main { display: grid; grid-template-columns: 1fr 1fr; gap: 34px 24px; }
+.ft-brand, .ft-contact { grid-column: 1 / -1; }
+.ft-logo { height: 64px; width: auto; margin: 0 0 16px; }
+.ft-brand p { margin: 0; color: var(--muted); font-size: 0.9rem; line-height: 1.65; max-width: 36ch; }
+.ft-social { display: flex; gap: 10px; margin-top: 18px; }
+.ft-social a { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: #FFFFFF; border: 1px solid var(--line); color: var(--navy); transition: background .15s, color .15s, border-color .15s; }
+.ft-social a:hover { background: var(--navy); border-color: var(--navy); color: #FFFFFF; }
+.ft-social svg { width: 19px; height: 19px; }
+.ft-col h2 { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.13em; text-transform: uppercase; color: var(--navy); margin: 0 0 14px; }
+.ft-col a { display: block; color: #4A5165; text-decoration: none; font-size: 0.9rem; padding: 5px 0; transition: color .15s; }
+.ft-col a:hover { color: var(--navy); }
+.ft-contact a, .ft-contact p { display: flex; gap: 11px; align-items: flex-start; margin: 0; padding: 5px 0; color: #4A5165; font-size: 0.9rem; }
+.ft-contact svg { width: 17px; height: 17px; flex: none; margin-top: 3px; color: var(--navy); }
+.ft-contact span { overflow-wrap: anywhere; }
+.ft-pay { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 34px; padding: 18px 0; border-top: 1px solid var(--line); }
+.ft-pay > span { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.13em; text-transform: uppercase; color: var(--muted); }
+.ft-pay-list { display: flex; gap: 8px; flex-wrap: wrap; }
+.ft-bottom { border-top: 1px solid var(--line); padding: 18px 0 150px; display: flex; flex-direction: column; gap: 14px; font-size: 0.8rem; color: var(--muted); }
+.ft-legal { display: flex; flex-direction: column; gap: 8px; }
+.ft-legal-links { display: flex; gap: 20px; flex-wrap: wrap; }
+.ft-legal a { color: var(--muted); text-decoration: none; }
+.ft-legal a:hover { color: var(--navy); }
+.ft-made { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; color: var(--muted); text-decoration: none; font-size: 0.75rem; letter-spacing: 0.01em; }
+.ft-made .forma-mark { width: 14px; height: 14px; border-radius: 3px; display: block; }
+.ft-made b { font-weight: 600; color: var(--ink); }
+.ft-made:hover b { color: var(--navy); }
+@media (min-width: 860px) {
+  .ft { padding-top: 64px; }
+  .ft-main { grid-template-columns: 1.7fr 1fr 1fr 1.35fr; gap: 40px; }
+  .ft-brand, .ft-contact { grid-column: auto; }
+  .ft-bottom { flex-direction: row; justify-content: space-between; align-items: center; padding-bottom: 26px; }
+  .ft-legal { flex-direction: row; align-items: center; gap: 28px; }
+  .ft-made { align-self: auto; }
+}

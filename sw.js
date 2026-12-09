@@ -1,7 +1,7 @@
 /* Relaxo service worker: always loads the newest version when online,
    and falls back to the saved copy when the visitor is offline.
    Shop data (products, orders, chat) always comes from the server. */
-const CACHE = 'relaxo-v33';
+const CACHE = 'relaxo-v34';
 const SHELL = ['./', 'index.html', 'styles.css', 'supabase-config.js', 'backend.js', 'data.js', 'bd-geo.js', 'app.js', 'admin-growth.js', 'admin.js',
   'manifest.json', 'logo.jpg', 'logo-wide.jpg', 'logos/bkash.png', 'logos/nagad.png', 'logos/cod.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 

@@ -714,37 +714,50 @@
     const tel = (st.phone || '').replace(/[^0-9+]/g, '');
     const wa = (st.whatsapp || '').replace(/[^0-9]/g, '');
     const fi = {
-      pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="9.5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
-      phone: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3.5h3l1.6 4.2-2 1.4a11 11 0 0 0 5.7 5.7l1.4-2 4.2 1.6v3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
-      mail: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m4 7 8 6 8-6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+      pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="9.5" r="2.4" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>',
+      phone: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3.5h3l1.6 4.2-2 1.4a11 11 0 0 0 5.7 5.7l1.4-2 4.2 1.6v3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
+      mail: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m4 7 8 6 8-6" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>',
+      wa: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.2a9.7 9.7 0 0 0-8.4 14.6L2.3 21.7l5-1.3A9.7 9.7 0 1 0 12 2.2zm0 17.7a8 8 0 0 1-4.1-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8 8 0 1 1 12 19.9zm4.4-6c-.2-.1-1.4-.7-1.7-.8-.2-.1-.4-.1-.5.1l-.8.9c-.1.2-.3.2-.5.1a6.6 6.6 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.1 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.5-.4h-.5a.9.9 0 0 0-.6.3 2.7 2.7 0 0 0-.9 2c0 1.2.9 2.4 1 2.5.1.2 1.7 2.7 4.2 3.8 1.6.7 2.2.7 3 .6.5-.1 1.4-.6 1.6-1.2.2-.6.2-1.1.1-1.2l-.5-.3z"/></svg>',
+      fb: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.5 21.5v-8h2.7l.4-3.2h-3.1V8.3c0-.9.3-1.5 1.6-1.5h1.7V4a22 22 0 0 0-2.5-.1c-2.5 0-4.2 1.5-4.2 4.3v2.2H7.4v3.2h2.7v8z"/></svg>',
     };
-    return `<div class="foot">
-      <div class="foot-brand">
-        <img src="logo-wide.jpg" alt="Relaxo Bean Bag" class="foot-logo" width="480" height="377" loading="lazy">
-        <p>${esc(st.about)}</p>
-        <div class="foot-social">
-          ${wa ? `<a class="soc-wa" href="https://wa.me/${esc(wa)}" rel="noopener" target="_blank">${(st.payLogos || {}).whatsapp ? `<img src="${esc(st.payLogos.whatsapp)}" alt="">` : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v10H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="12" cy="10.5" r="1.1" fill="currentColor"/><circle cx="15.5" cy="10.5" r="1.1" fill="currentColor"/></svg>'}WhatsApp</a>` : ''}
-          ${st.facebook ? `<a class="soc-fb" href="${esc(st.facebook)}" rel="noopener" target="_blank">${(st.payLogos || {}).facebook ? `<img src="${esc(st.payLogos.facebook)}" alt="">` : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 19.5c.8-3.3 3.1-5 6-5s5.2 1.7 6 5M15.5 5.3a3.2 3.2 0 0 1 0 6.4M17.5 14.8c1.7.6 2.9 2.2 3.5 4.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'}Facebook</a>` : ''}
+    const forma = '<svg class="forma-mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#121A33"/><rect x="21" y="13" width="31" height="31" rx="6" stroke="#F28C28" stroke-width="5" fill="none"/><rect x="11" y="22" width="31" height="31" rx="7" fill="#fff"/><path d="M21.5 30.5h12.5v4h-8.2v3.6h7.4v3.9h-7.4v6.5h-4.3z" fill="#121A33"/></svg>';
+    const name = esc(ST().businessName || 'Relaxo Bean Bag');
+    return `<div class="ft">
+      <div class="ft-main">
+        <div class="ft-brand">
+          <img src="logo-footer.png" alt="${name}" class="ft-logo" width="461" height="358" loading="lazy">
+          <p>${esc(st.about)}</p>
+          <div class="ft-social">
+            ${wa ? `<a href="https://wa.me/${esc(wa)}" rel="noopener" target="_blank" aria-label="WhatsApp" title="WhatsApp">${fi.wa}</a>` : ''}
+            ${st.facebook ? `<a href="${esc(st.facebook)}" rel="noopener" target="_blank" aria-label="Facebook" title="Facebook">${fi.fb}</a>` : ''}
+          </div>
+        </div>
+        <nav class="ft-col" aria-label="Shop">
+          <h2>Shop</h2>
+          <a href="#/shop">All products</a><a href="#/bundles">Bundles</a>${ST().gift.on ? '<a href="#/gift-cards">Gift cards</a>' : ''}<a href="#/wishlist">Saved items</a>
+        </nav>
+        <nav class="ft-col" aria-label="Help">
+          <h2>Help</h2>
+          <a href="#/track">Track order</a><a href="#/policy/shipping">Shipping</a><a href="#/policy/returns">Returns</a><a href="#/contact">Contact us</a>
+        </nav>
+        <div class="ft-col ft-contact">
+          <h2>Get in touch</h2>
+          ${st.phone ? `<a href="tel:${esc(tel)}">${fi.phone}<span>${esc(st.phone)}</span></a>` : ''}
+          ${st.email ? `<a href="mailto:${esc(st.email)}">${fi.mail}<span>${esc(st.email)}</span></a>` : ''}
+          ${st.address ? `<p>${fi.pin}<span>${esc(st.address)}</span></p>` : ''}
         </div>
       </div>
-      <div class="foot-contact">
-        <h2>Contact us</h2>
-        ${st.address ? `<p>${fi.pin}<span>${esc(st.address)}</span></p>` : ''}
-        ${st.phone ? `<p>${fi.phone}<a href="tel:${esc(tel)}">${esc(st.phone)}</a></p>` : ''}
-        ${st.email ? `<p>${fi.mail}<a href="mailto:${esc(st.email)}">${esc(st.email)}</a></p>` : ''}
+      ${payBadges() ? `<div class="ft-pay"><span>We accept</span><div class="ft-pay-list">${payBadges()}</div></div>` : ''}
+      <div class="ft-bottom">
+        <div class="ft-legal">
+          <span>© ${new Date().getFullYear()} ${name}. All rights reserved.</span>
+          <span class="ft-legal-links"><a href="#/policy/privacy">Privacy</a><a href="#/policy/terms">Terms</a><a href="#/admin" class="ft-staff">Staff login</a></span>
+        </div>
+        <a class="ft-made" href="https://forma.fehbbcbbq.workers.dev" target="_blank" rel="noopener" aria-label="Website made by Forma">Made by ${forma}<b>Forma</b></a>
       </div>
-      <nav class="foot-links" aria-label="Shop">
-        <h2>Shop</h2>
-        <a href="#/shop">All products</a><a href="#/bundles">Bundles</a>${ST().gift.on ? '<a href="#/gift-cards">Gift cards</a>' : ''}<a href="#/contact">Contact us</a>
-      </nav>
-      <nav class="foot-links" aria-label="Help" data-x="help">
-        <h2>Help</h2>
-        <a href="#/track">Track order</a><a href="#/policy/shipping">Shipping</a><a href="#/policy/returns">Returns</a><a href="#/policy/privacy">Privacy</a><a href="#/policy/terms">Terms</a>
-      </nav>
-    </div>
-    ${payBadges() ? `<div class="foot-pay"><span>We accept</span>${payBadges()}</div>` : ''}
-    <div class="copy"><span>© ${new Date().getFullYear()} ${esc(ST().businessName || 'Relaxo Bean Bag')}</span><a class="staff-btn" href="#/admin">Admin</a></div>`;
+    </div>`;
   }
+
 
   const photo = (src, alt) => `<img class="photo" src="${esc(src)}" alt="${esc(alt)}" loading="lazy">`;
   const productPic = (p, hex) => (p.images && p.images.length ? photo(p.images[0], p.name) : artFor(p, hex));
