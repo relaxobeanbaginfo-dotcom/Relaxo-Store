@@ -917,7 +917,7 @@
     const title = roomLabel || (cat ? catName(cat) : q ? 'Search results' : 'All products');
     setMeta(`${title} | Relaxo`, 'Browse bean bags, covers, refills and bundles.');
     return `<div class="title-band"><h1>${esc(title)}</h1></div>
-    <nav class="crumbs" aria-label="Breadcrumb"><a href="#/">Home</a> / <span>${esc(title)}</span></nav>
+    ${crumbs([['#/', 'Home'], [null, title]])}
     <div class="page-head"><div><p class="sub">${list.length} item${list.length === 1 ? '' : 's'}${q ? ` for “${esc(q)}”` : ''}</p></div></div>
     <form class="toolbar" data-form="shop-filter">
       ${tag ? `<input type="hidden" name="tag" value="${esc(tag)}">` : ''}
@@ -942,7 +942,7 @@
       '@context': 'https://schema.org', '@type': 'Product', name: p.name, description: p.description, sku: p.id,
       offers: { '@type': 'Offer', price: p.price, priceCurrency: 'BDT', availability: stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock' },
     };
-    return `<nav class="crumbs" aria-label="Breadcrumb"><a href="#/">Home</a> / <a href="#/shop?cat=${p.category}">${esc(catName(p.category))}</a> / <span>${esc(p.name)}</span></nav>
+    return `${crumbs([['#/', 'Home'], ['#/shop?cat=' + p.category, catName(p.category)]], '#/shop?cat=' + p.category)}
     <div class="pdp">
       <div class="pdp-media"><div class="pdp-img">${productPic(p)}</div>${p.images && p.images.length > 1 ? `<div class="thumbs">${p.images.map((src, k) => `<button type="button" data-action="pdp-photo" data-src="${esc(src)}" aria-label="Photo ${k + 1}">${photo(src, p.name + ' photo ' + (k + 1))}</button>`).join('')}</div>` : ''}</div>
       <div class="pdp-info">
@@ -984,6 +984,16 @@
     <script type="application/ld+json">${JSON.stringify(schema)}<\/script>`;
   }
 
+  /* Breadcrumbs as tappable chips, with a back button */
+  const ICO_HOME = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5.5v-5.5h-5V20H4z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>';
+  const ICO_BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function crumbs(items, back) {
+    return `<nav class="crumbs" aria-label="Breadcrumb">
+      <a class="crumb-back" href="${esc(back || '#/')}" aria-label="Back">${ICO_BACK}</a>
+      <ol>${items.map(([href, label], i) => `<li>${href ? `<a class="crumb" href="${esc(href)}">${i === 0 ? ICO_HOME : ''}<span>${esc(label)}</span></a>` : `<span class="crumb on" aria-current="page">${esc(label)}</span>`}</li>`).join('')}</ol>
+    </nav>`;
+  }
+
   function cartEmpty() {
     return `<section class="empty-state"><h1>Your cart is empty</h1><p>Add a bean bag or cover to start. <a href="#/shop">Browse the shop</a>.</p></section>`;
   }
@@ -993,29 +1003,44 @@
     const lines = cartLines();
     if (!lines.length) return cartEmpty();
     const t = computeTotals({ coupon: state.cartCoupon, zone: (ST().zones[0] || {}).zone, delivery: 'delivery', payment: 'cod' });
-    return `<h1>Cart</h1>
+    const count = lines.reduce((a, x) => a + x.l.qty, 0);
+    const fo = Number(ST().freeOver) || 0;
+    const after = t.subtotal - t.discount;
+    const freeBar = ST().freeAll ? `<div class="free-bar done"><p>🎉 <strong>Free delivery</strong> all over Bangladesh</p></div>`
+      : fo > 0 ? `<div class="free-bar${after >= fo ? ' done' : ''}"><p>${after >= fo ? '🎉 You get <strong>free delivery</strong>' : `Add <strong>${money(fo - after)}</strong> more for <strong>free delivery</strong>`}</p><span><i style="width:${Math.min(100, Math.round((after / fo) * 100))}%"></i></span></div>` : '';
+    const zone0 = ST().zones[0];
+    return `<div class="cart-head"><h1>Your cart</h1><span class="cart-count">${count} item${count === 1 ? '' : 's'}</span></div>
+    ${freeBar}
     <div class="cart-layout">
-      <table class="cart-table">
-        <thead><tr><th scope="col">Item</th><th scope="col">Price</th><th scope="col">Quantity</th><th scope="col">Total</th><th scope="col"><span class="sr">Remove</span></th></tr></thead>
-        <tbody>${lines.map((x) => `<tr>
-          <td><a href="#/product/${x.p.slug}">${esc(x.p.name)}</a><br><span class="small muted">${x.v.label === 'Standard' ? '' : esc(x.v.label)}${x.unit < x.p.price ? ' business price' : ''}</span></td>
-          <td>${money(x.unit)}</td>
-          <td><div class="qty"><button data-action="qty" data-key="${x.v.id}" data-d="-1" aria-label="Decrease quantity">−</button><span>${x.l.qty}</span><button data-action="qty" data-key="${x.v.id}" data-d="1" aria-label="Increase quantity">+</button></div></td>
-          <td>${money(x.total)}</td>
-          <td><button class="link" data-action="remove" data-key="${x.v.id}">Remove</button></td>
-        </tr>`).join('')}</tbody>
-      </table>
-      <aside class="summary">
-        <h2>Summary</h2>
-        <form class="stack" data-form="cart-coupon">
-          <label>Coupon code <input name="coupon" value="${esc(state.cartCoupon)}" autocomplete="off"></label>
-          <button class="btn ghost small">Apply coupon</button>
-        </form>
+      <ul class="cart-items">${lines.map((x) => {
+        const max = x.v.stock;
+        return `<li class="citem">
+          <a class="citem-pic" href="#/product/${x.p.slug}">${productPic(x.p, x.v.hex)}</a>
+          <div class="citem-body">
+            <div class="citem-top">
+              <a class="citem-name" href="#/product/${x.p.slug}">${esc(x.p.name)}</a>
+              <button class="citem-del" data-action="remove" data-key="${x.v.id}" aria-label="Remove ${esc(x.p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            </div>
+            <p class="citem-meta">${x.v.label !== 'Standard' ? `<span class="citem-var">${x.v.hex ? `<i style="background:${esc(x.v.hex)}"></i>` : ''}${esc(x.v.label)}</span>` : ''}${x.unit < x.p.price ? '<span class="citem-tag">Business price</span>' : ''}${max <= 5 ? `<span class="citem-low">Only ${max} left</span>` : ''}</p>
+            <div class="citem-bottom">
+              <div class="cqty" role="group" aria-label="Quantity"><button data-action="qty" data-key="${x.v.id}" data-d="-1" aria-label="One less">−</button><span>${x.l.qty}</span><button data-action="qty" data-key="${x.v.id}" data-d="1" aria-label="One more" ${x.l.qty >= max ? 'disabled' : ''}>+</button></div>
+              <div class="citem-price"><strong>${money(x.total)}</strong>${x.l.qty > 1 ? `<small>${money(x.unit)} each</small>` : x.p.compareAt ? `<small><s>${money(x.p.compareAt)}</s></small>` : ''}</div>
+            </div>
+          </div>
+        </li>`; }).join('')}</ul>
+      <aside class="summary cart-sum">
+        <h2>Order summary</h2>
+        <details class="coupon-box" ${state.cartCoupon ? 'open' : ''}><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V6h18v3a3 3 0 0 0 0 6v3H3v-3a3 3 0 0 0 0-6Z M14 6v12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-dasharray="0" stroke-linejoin="round"/></svg>Have a coupon code?</summary>
+          <form class="coupon-form" data-form="cart-coupon"><label class="sr" for="cpn">Coupon code</label><input id="cpn" name="coupon" value="${esc(state.cartCoupon)}" autocomplete="off" placeholder="Enter code"><button class="btn small">Apply</button></form>
+        </details>
         ${summaryHtml(t)}
-        <p class="small muted">${ST().freeAll ? 'Delivery is free all over Bangladesh.' : 'Shown with a Dhaka delivery estimate. Final fees are calculated at checkout.'}</p>
-        <a class="btn" href="#/checkout">Go to checkout</a>
+        <p class="small muted cart-est">${ST().freeAll ? '' : zone0 ? `Delivery shown for ${esc(zone0.zone)}. Your area is chosen at checkout.` : ''}</p>
+        <a class="btn cart-go" href="#/checkout">Checkout · ${money(t.total)}</a>
+        <a class="cart-more" href="#/shop">← Continue shopping</a>
+        <ul class="cart-trust"><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v9H3z M14 10h4l3 3v3h-7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="7" cy="17.5" r="1.6" fill="currentColor"/><circle cx="17" cy="17.5" r="1.6" fill="currentColor"/></svg>Cash on delivery</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.5 6v6c0 4.4 3.2 8 7.5 9 4.3-1 7.5-4.6 7.5-9V6z M8.5 12l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg>Check, then pay</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 1 3 6.2M4 19v-5h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>Easy exchange</li></ul>
       </aside>
-    </div>`;
+    </div>
+    <div class="cart-sticky"><span><small>Total</small><b>${money(t.total)}</b></span><a class="btn" href="#/checkout">Checkout</a></div>`;
   }
 
   /* Division -> district -> upazila pickers (data in bd-geo.js) */
@@ -1777,6 +1802,7 @@
     const lpL = lpm && fts.landing ? landingBySlug(decodeURIComponent(lpm[1])) : null;
     const lpMin = !!(lpL && lpL.minimal !== false);
     document.body.classList.toggle('on-lp', !!lpm);
+    document.body.classList.toggle('on-cart', /^#\/cart/.test(h) && state.cart.length > 0);
     $('#header').innerHTML = lpMin ? lpHeader() : header();
     $('#footer').innerHTML = lpMin ? `<p class="lp-foot">© ${new Date().getFullYear()} ${esc(ST().businessName || 'Relaxo Bean Bag')} · <a href="#/policy/returns">Returns</a> · <a href="#/contact">Contact</a></p>` : footer();
     if (!lpm) lpc = null;
@@ -2191,10 +2217,20 @@
   async function boot() {
     captureSource();
     if (BE) {
-      const app = $('#app'); if (app) app.innerHTML = '<p class="loading">Loading the shop…</p>';
+      // Show the shop at once from what this phone saved last time; refresh from the server in the background.
+      const cached = !!state.fromServer && (location.hash || '').indexOf('#/admin') !== 0;
+      if (cached) { render(); bootShown = true; } else skeleton();
+      try { serverV = Number(localStorage.getItem('relaxo-serverv')) || 0; } catch (e) { serverV = 0; }
+      if (BE.version) BE.version().then((v) => { serverV = v; try { localStorage.setItem('relaxo-serverv', String(v)); } catch (e) { /* ignore */ } }).catch(() => {});
+      const before = cached ? JSON.stringify([state.products, state.site, state.categories, state.settings, state.landings, state.coupons]) : '';
       try { await BE.loadPublic(state); } catch (e) { console.warn('Could not load the shop data', e); }
       migrate(state);
-      try { serverV = BE.version ? await BE.version() : 0; } catch (e) { serverV = 0; }
+      try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+      if (cached) {
+        const changed = before !== JSON.stringify([state.products, state.site, state.categories, state.settings, state.landings, state.coupons]);
+        const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+        if (changed && !typing) { const y = window.scrollY; render(); window.scrollTo(0, y); }
+      }
       try { await BE.restoreSession(state); } catch (e) { console.warn(e); }
       // live chat for customers: check for replies
       setInterval(() => {
@@ -2217,7 +2253,14 @@
         BE.pullShop(state).then((shop) => { if (shop && window.RELAXO_ADMIN && window.RELAXO_ADMIN.onShopUpdate) window.RELAXO_ADMIN.onShopUpdate(); }).catch(() => {});
       });
     }
-    render();
+    if (!bootShown) render();
+  }
+  let bootShown = false;
+  /* First visit only: the page frame with soft grey blocks while the shop data arrives (never the sample products). */
+  function skeleton() {
+    if ((location.hash || '').indexOf('#/admin') === 0) { $('#app').innerHTML = '<p class="loading">Loading…</p>'; return; }
+    $('#header').innerHTML = `<div class="sk-head"><span class="sk sk-ico"></span><img src="/logo-wide.jpg" alt="Relaxo Bean Bag" width="120" height="94"><span class="sk sk-ico"></span></div>`;
+    $('#app').innerHTML = `<div class="sk sk-hero"></div><div class="sk sk-line w40"></div><div class="sk-row">${'<div class="sk sk-tile"></div>'.repeat(4)}</div><div class="sk sk-line w40"></div><div class="sk-grid">${'<div><div class="sk sk-card"></div><div class="sk sk-line"></div><div class="sk sk-line w60"></div></div>'.repeat(4)}</div>`;
   }
   window.RELAXO_SYNC_STATUS = (s, msg) => { if (s === 'error') toast('Not saved to the server: ' + msg); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

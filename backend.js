@@ -87,7 +87,11 @@
 
   /* ---------- reading ---------- */
   BE.loadPublic = async function (state) {
-    const { data, error } = await sb.from('store_docs').select('data').eq('key', 'public').maybeSingle();
+    let data = null; let error = null;
+    // index.html starts this request before the scripts download, so the shop data is usually here already
+    const early = window.RELAXO_PUB; window.RELAXO_PUB = null;
+    if (early) { try { const rows = await early; data = Array.isArray(rows) && rows[0] ? rows[0] : null; if (!data) throw new Error('empty'); } catch (e) { data = null; } }
+    if (!data) ({ data, error } = await sb.from('store_docs').select('data').eq('key', 'public').maybeSingle());
     if (error) throw error;
     if (!data || !data.data || !data.data.products) return false;
     const d = data.data;
@@ -95,6 +99,7 @@
     const pending = (state.reviews || []).filter((r) => r.status !== 'approved' && r.subId);
     state.reviews = (d.reviews || []).concat(pending);
     BE.hasPublic = true;
+    state.fromServer = true;
     BE.lastPublic = json(publicDoc(state));
     BE.stockBase = stockMap(state.products);
     return true;

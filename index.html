@@ -9,10 +9,20 @@
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="preconnect" href="https://hnjbirlzgmnefpuxrlan.supabase.co" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/styles.css?v=31">
+<link rel="stylesheet" href="/styles.css?v=32">
+<script>
+/* Start loading the shop data straight away, while the other files download. */
+(function () {
+  if (location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;
+  var u = 'https://hnjbirlzgmnefpuxrlan.supabase.co', k = 'sb_publishable_2EdTl0q4hO4tqxAAWW7SBQ_Pk8uW-P2';
+  try { window.RELAXO_PUB = fetch(u + '/rest/v1/store_docs?select=data&key=eq.public', { headers: { apikey: k, Authorization: 'Bearer ' + k } }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); window.RELAXO_PUB.catch(function () {}); } catch (e) { /* the app loads it later */ }
+})();
+</script>
 </head>
 <body>
 <a class="skip" href="#app">Skip to content</a>
@@ -22,13 +32,13 @@
 <nav id="bag" class="bottom-nav" aria-label="Quick links"></nav>
 <div id="chat"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="/supabase-config.js?v=31"></script>
-<script src="/backend.js?v=31"></script>
-<script src="/bd-geo.js?v=31"></script>
-<script src="/data.js?v=31"></script>
-<script src="/app.js?v=31"></script>
-<script src="/admin-growth.js?v=31"></script>
-<script src="/admin.js?v=31"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script defer src="/supabase-config.js?v=32"></script>
+<script defer src="/backend.js?v=32"></script>
+<script defer src="/bd-geo.js?v=32"></script>
+<script defer src="/data.js?v=32"></script>
+<script defer src="/app.js?v=32"></script>
+<script defer src="/admin-growth.js?v=32"></script>
+<script defer src="/admin.js?v=32"></script>
 </body>
 </html>
