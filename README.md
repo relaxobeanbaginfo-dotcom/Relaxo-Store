@@ -1,5 +1,12 @@
 # Relaxo store
 
+## Security update (v33)
+
+- `_headers`: HTTPS-only (HSTS), no framing by other sites, camera/mic/location blocked.
+- `404.html`: real "not found" page. Old addresses from the previous website (`/shop`, `/faqs`, `/contact-us`, `/terms-conditions`, `/delivery-info` …) open the matching page of this store.
+- `supabase/v7_security.sql`: order tracking needs the full mobile number, and wrong tries are limited. Already run on the live database.
+- www.relaxobeanbag.com redirects to relaxobeanbag.com (Cloudflare → Rules → Redirect Rules).
+
 ## Facebook ad tools (v31)
 
 **Owner, do this once:** Supabase → SQL Editor → New query → paste all of `supabase/v6_growth.sql` → Run.
