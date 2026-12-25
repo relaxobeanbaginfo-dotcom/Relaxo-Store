@@ -149,32 +149,66 @@
   }
 
   /* ---------- login ---------- */
-  let loginMode = 'in';
+  let loginMode = 'in'; let loginEmail = '';
+  /* The sign-in page: the logo as a room. A round window, a bean bag and a plant; the sky follows the time of day. */
+  const skyNow = () => { const h = new Date().getHours(); return h >= 5 && h < 11 ? 'morning' : h >= 11 && h < 16 ? 'day' : h >= 16 && h < 19 ? 'evening' : 'night'; };
+  const hello = () => { const h = new Date().getHours(); return h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 17 ? 'Good afternoon' : 'Good evening'; };
+  const SCENE = `<svg viewBox="0 0 800 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="g-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sky-a"/><stop offset="1" class="sky-b"/></linearGradient>
+      <linearGradient id="g-bag" x1=".15" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#FBF3E4"/><stop offset=".55" stop-color="#EADBC0"/><stop offset="1" stop-color="#C9B08A"/></linearGradient>
+      <linearGradient id="g-pouf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5C9080"/><stop offset="1" stop-color="#2F5447"/></linearGradient>
+      <clipPath id="g-win"><circle cx="400" cy="440" r="272"/></clipPath>
+    </defs>
+    <rect class="wall" width="800" height="900"/>
+    <g clip-path="url(#g-win)">
+      <rect x="128" y="168" width="544" height="544" fill="url(#g-sky)"/>
+      <g class="stars"><circle cx="230" cy="330" r="3"/><circle cx="300" cy="250" r="2.4"/><circle cx="520" cy="236" r="3"/><circle cx="610" cy="380" r="2.4"/><circle cx="350" cy="350" r="2"/><circle cx="455" cy="290" r="2"/><circle cx="196" cy="450" r="2.4"/></g>
+      <g class="sun"><circle cx="478" cy="440" r="104"/><g class="moon"><circle cx="446" cy="410" r="15"/><circle cx="510" cy="452" r="22"/><circle cx="470" cy="486" r="10"/></g></g>
+      <path class="hill" d="M100 640 C210 560 330 590 430 620 C540 652 620 590 720 610 L720 730 L100 730Z"/>
+    </g>
+    <circle class="frame" cx="400" cy="440" r="272"/>
+    <rect class="floor" y="742" width="800" height="158"/>
+    <ellipse class="rug" cx="400" cy="800" rx="340" ry="46"/>
+    <g class="plant">
+      <path class="stem" d="M664 760 C660 660 668 590 650 500 M662 660 C684 610 702 580 726 548 M662 700 C640 660 622 640 598 622"/>
+      <path class="leaf" d="M650 506 C604 474 594 420 612 372 C654 400 676 450 650 506Z"/>
+      <path class="leaf l2" d="M724 552 C716 500 744 456 788 436 C796 488 776 534 724 552Z"/>
+      <path class="leaf l2" d="M600 624 C556 628 526 602 514 566 C556 560 592 582 600 624Z"/>
+      <path d="M618 752 H712 L700 822 Q699 830 690 830 H640 Q631 830 630 822Z" fill="#F2A93B"/><path d="M612 744 H718 V764 H612Z" fill="#D98E1C"/>
+    </g>
+    <g class="bag" data-a="bag-sit">
+      <ellipse cx="352" cy="806" rx="222" ry="20" fill="#0B1226" opacity=".38"/>
+      <path d="M160 792 C118 738 136 640 180 580 C210 538 226 482 268 462 C316 440 362 462 382 512 C400 556 452 566 506 596 C566 630 590 700 566 756 C556 782 536 796 506 800 C404 814 252 814 196 804 C180 802 168 800 160 792Z" fill="url(#g-bag)"/>
+      <path d="M382 512 C400 556 452 566 506 596 C566 630 590 700 566 756 C540 690 470 660 400 660 C322 660 262 636 238 566 C262 604 330 624 372 600 C392 586 392 548 382 512Z" fill="#B99C70" opacity=".34"/>
+      <g fill="none" stroke="#9C8058" stroke-width="4" stroke-linecap="round" opacity=".75"><path d="M284 460 C262 520 246 560 252 604 C262 650 322 664 392 660 C466 658 532 684 560 742"/><path d="M252 604 C214 660 206 734 222 796"/><path d="M392 660 C398 710 396 760 386 806"/><path d="M330 474 C340 524 338 566 322 606"/></g>
+      <path d="M268 462 C276 446 300 438 318 448 C312 458 298 464 284 462Z" fill="#9C8058"/>
+    </g>
+    <g class="pouf"><path d="M60 806 C44 776 52 736 88 726 C122 716 160 720 178 744 C194 768 190 800 172 812 C140 824 84 824 60 806Z" fill="url(#g-pouf)"/><path d="M118 720 C112 750 112 790 118 820 M66 748 C96 762 146 762 180 750" fill="none" stroke="#24443A" stroke-width="3.5" stroke-linecap="round" opacity=".7"/></g>
+  </svg>`;
+  const gate = (title, inner) => `<section class="gate" data-sky="${skyNow()}"><div class="gate-scene">${SCENE}</div>
+    <div class="gate-panel"><div class="gate-in"><img src="/logo-full.png" alt="Relaxo Bean Bag" class="gate-logo" width="918" height="716"><h1>${title}</h1>${inner}<p class="gate-back"><a href="/">Go to the store</a></p></div></div></section>`;
   function loginView() {
     if (BEa()) {
-      const t = { in: 'Admin sign in', up: 'Create your admin password', reset: 'Reset your password' }[loginMode];
       const note = flashAdmin; flashAdmin = '';
-      return `<section class="admin-login"><img src="logo-wide.png" alt="Relaxo Bean Bag" class="login-logo"><h1>${t}</h1>
-        ${note || ''}
-        <p class="muted">${loginMode === 'up' ? 'First time here? Use the email the owner added to the staff list, and choose a password of at least 8 characters.' : loginMode === 'reset' ? 'We will email you a link to choose a new password.' : 'For the shop team only. Use the email the owner added to the staff list.'}</p>
-        <form class="stack" data-aform="admin-login" data-mode="${loginMode}">
-          <label>Email <input name="email" type="email" autocomplete="username" required></label>
-          ${loginMode !== 'reset' ? `<label>Password <input name="password" type="password" minlength="8" autocomplete="${loginMode === 'up' ? 'new-password' : 'current-password'}" required></label>` : ''}
-          <button class="btn small">${loginMode === 'in' ? 'Sign in' : loginMode === 'up' ? 'Create account' : 'Send reset link'}</button>
+      const title = { in: hello(), up: 'Create your password', reset: 'Reset your password' }[loginMode];
+      const say = loginMode === 'up' ? 'Use the email the owner added to the staff list, and choose a password of at least 8 characters.' : loginMode === 'reset' ? 'We will email you a link to choose a new one.' : 'Sign in to run the shop.';
+      return gate(title, `<p class="gate-say">${say}</p>${note || ''}
+        <form class="stack gate-form" data-aform="admin-login" data-mode="${loginMode}">
+          <label>Email <input name="email" type="email" inputmode="email" autocomplete="username" autocapitalize="none" value="${esc(loginEmail)}" required></label>
+          ${loginMode !== 'reset' ? `<label>Password <span class="pw-wrap"><input name="password" type="password" minlength="8" autocomplete="${loginMode === 'up' ? 'new-password' : 'current-password'}" required><button type="button" class="pw-eye" data-action="pw-toggle" aria-label="Show password">Show</button></span></label>` : ''}
+          <button class="btn" type="submit">${loginMode === 'in' ? 'Sign in' : loginMode === 'up' ? 'Create account' : 'Send reset link'}</button>
         </form>
-        <p class="small">${loginMode !== 'in' ? '<button class="link" data-a="login-mode" data-m="in">Back to sign in</button>' : '<button class="link" data-a="login-mode" data-m="up">First time? Create your password</button> · <button class="link" data-a="login-mode" data-m="reset">Forgot password?</button>'}</p>
-        <p><a href="/">Back to the store</a></p></section>`;
+        <p class="gate-links">${loginMode !== 'in' ? '<button class="link" data-a="login-mode" data-m="in">Back to sign in</button>' : '<button class="link" data-a="login-mode" data-m="reset">Forgot password?</button><button class="link" data-a="login-mode" data-m="up">First time? Create a password</button>'}</p>`);
     }
-    if (RL.BE && RL.BE.offline) return `<section class="admin-login"><img src="logo-wide.png" alt="Relaxo Bean Bag" class="login-logo"><h1>Cannot reach the server</h1>
-      <p class="muted">Check your internet connection, then try again.</p><button class="btn" data-a="reload">Try again</button><p><a href="/">Back to the store</a></p></section>`;
-    return `<section class="admin-login"><h1>Staff admin (demo)</h1>
-      <p class="muted">Pick a demo role. Each role sees only its own tabs. No password is checked in this demo.</p>
-      <form class="stack" data-aform="admin-login">
+    if (RL.BE && RL.BE.offline) return gate('Cannot reach the server', '<p class="gate-say">Check your internet connection, then try again.</p><button class="btn gate-try" data-a="reload">Try again</button>');
+    return gate(hello(), `<p class="gate-say">Demo: pick a role. Each role sees only its own tabs, and no password is checked.</p>
+      <form class="stack gate-form" data-aform="admin-login">
         <label>Role <select name="role">${Object.keys(PERMS).map((r) => `<option>${r}</option>`).join('')}</select></label>
-        <button class="btn small">Enter admin</button>
-      </form>
-      <p><a href="/">Back to the store</a></p></section>`;
+        <button class="btn" type="submit">Enter admin</button>
+      </form>`);
   }
+  function bagSit() { const g = document.querySelector('.gate .bag'); if (g) { g.classList.remove('sit'); void g.getBoundingClientRect(); g.classList.add('sit'); } }
 
   /* ---------- tabs ---------- */
   function dashboard() {
@@ -1232,7 +1266,8 @@ Sample refill, refills, 390, 25</textarea></label>
       bulk.rows = bulkCheck(csvParse(t)); bulk.fileName = 'Pasted rows'; RL.render();
     },
     'bulk-import'() { bulkImport(); },
-    'login-mode'(el) { loginMode = el.dataset.m; flashAdmin = ''; RL.render(); },
+    'bag-sit'() { bagSit(); },
+    'login-mode'(el) { const e = document.querySelector('.gate-form [name=email]'); if (e) loginEmail = e.value.trim(); loginMode = el.dataset.m; flashAdmin = ''; RL.render(); },
     async 'inbox-done'(el) {
       const be = BEa(); const id = +el.dataset.id;
       const item = (S().inbox || []).find((x) => x.id === id); if (!item) return;
@@ -1629,7 +1664,8 @@ Sample refill, refills, 390, 25</textarea></label>
       const fd = new FormData(f);
       const email = String(fd.get('email') || '').trim().toLowerCase();
       const pw = String(fd.get('password') || '');
-      const btn = f.querySelector('button'); if (btn) { btn.disabled = true; btn.textContent = 'Please wait…'; }
+      loginEmail = email; bagSit();
+      const btn = f.querySelector('button[type=submit]'); if (btn) { btn.disabled = true; btn.textContent = 'Please wait…'; }
       try {
         if (f.dataset.mode === 'reset') {
           await be.resetPassword(email);

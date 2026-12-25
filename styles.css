@@ -600,13 +600,7 @@ body.in-admin { background: var(--cream); }
 .policy-text p { max-width: 70ch; }
 @media (min-width: 761px) { .zone-row { grid-template-columns: 1.4fr 0.8fr 1fr auto; align-items: end; } }
 @media print { #header, #footer, #bag, #chat, .no-print, .utility { display: none !important; } .invoice { border: 0; margin: 0; } }
-.admin-login { max-width: 420px; margin: 8vh auto; background: var(--cream); border: 1px solid var(--line); border-radius: 12px; padding: 28px 24px; display: grid; gap: 10px; }
-.admin-login h1 { font-size: 1.5rem; margin: 0; }
-.admin-login label { display: grid; gap: 4px; font-size: .9rem; }
-.admin-login select { font: inherit; font-size: 16px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
-.admin-login .btn { width: 100%; padding: 12px; border-radius: 6px; }
 .loading { padding: 60px 0; text-align: center; color: var(--muted); }
-.admin-login img { border-radius: 50%; }
 
 /* ===== admin tidy-up ===== */
 .admin-side { overflow-x: hidden; padding: 14px 12px 24px; }
@@ -1743,3 +1737,42 @@ b, strong, th { font-weight: 500; }
   .inv-items tr, .inv-sum, .inv-foot { break-inside: avoid; }
 }
 @media (prefers-reduced-motion: reduce) { .cpop, #cart-pop.show .cpop, #toast, .osheet-card, .osheet-bg { transition: opacity .2s; } .shake, .bump, #cart-pop.show .cpop-txt circle { animation: none; } }
+
+/* v37: admin sign-in, the logo as a room */
+.in-admin #header, .in-admin #footer, .in-admin #bag { display: none; }
+.gate { --wall: #1D2B4F; --floor: #131E3A; --rug: #2B3C69; min-height: 100vh; min-height: 100dvh; display: grid; grid-template-rows: clamp(170px, 29vh, 280px) 1fr; background: var(--cream); }
+.gate-scene { position: relative; overflow: hidden; background: var(--wall); }
+.gate-scene svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.gate .wall { fill: var(--wall); } .gate .floor { fill: var(--floor); } .gate .rug { fill: var(--rug); }
+.gate .frame { fill: none; stroke: #FBF6F0; stroke-width: 13; }
+.gate .sky-a { stop-color: var(--sa); } .gate .sky-b { stop-color: var(--sb); } .gate .hill { fill: var(--hill); }
+.gate .sun > circle { fill: var(--sun); } .gate .moon { fill: #D9CDB2; opacity: 0; } .gate .stars { fill: #FBF6F0; opacity: 0; }
+.gate .stem { fill: none; stroke: #6FA08F; stroke-width: 6; stroke-linecap: round; } .gate .leaf { fill: #5C9080; } .gate .l2 { fill: #7DB09E; }
+.gate[data-sky=morning] { --sa: #F7D9B0; --sb: #FDF1DF; --hill: #C9B892; --sun: #F2A93B; }
+.gate[data-sky=day] { --sa: #A9CBE0; --sb: #EAF2EE; --hill: #8DB09B; --sun: #F6B94F; }
+.gate[data-sky=evening] { --sa: #C2603A; --sb: #F5BE6A; --hill: #6B3A3A; --sun: #FFD58A; }
+.gate[data-sky=night] { --sa: #0B1330; --sb: #33467C; --hill: #131E3A; --sun: #F4EAD2; }
+.gate[data-sky=night] .moon { opacity: .75; } .gate[data-sky=night] .stars { opacity: .9; }
+.gate .bag { cursor: pointer; transform-box: fill-box; transform-origin: 50% 100%; } .gate .plant { transform-box: fill-box; transform-origin: 50% 100%; }
+.gate .bag.sit { animation: sit .7s cubic-bezier(.3, 1.5, .5, 1); }
+@keyframes sit { 30% { transform: scale(1.07, .84); } 62% { transform: scale(.98, 1.04); } }
+.gate-panel { position: relative; display: grid; justify-items: center; align-items: start; background: var(--cream); border-radius: 26px 26px 0 0; margin-top: -26px; padding: 26px 24px calc(28px + env(safe-area-inset-bottom)); }
+.gate-in { width: 100%; max-width: 380px; display: grid; }
+.gate-logo { width: 148px; height: auto; margin: 0 auto 18px; }
+.gate h1 { margin: 0; text-align: center; font-size: 1.75rem; line-height: 1.2; }
+.gate-say { margin: 6px 0 20px; text-align: center; color: var(--muted); }
+.gate .notice { margin: 0 0 18px; }
+.gate-form { max-width: none; } .gate-form input, .gate-form select { background: #FFFFFF; min-height: 52px !important; border-width: 1.5px; }
+.gate-form .btn, .gate-try { width: 100%; min-height: 54px; margin-top: 4px; font-size: 1.02rem; }
+.gate-form .btn:hover, .gate-try:hover { background: var(--navy-deep); }
+.gate-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 18px; margin: 16px 0 0; font-size: .9rem; }
+.gate-links .link { padding: 6px 0; } .gate-back { margin: 18px 0 0; padding-top: 16px; border-top: 1px solid var(--line); text-align: center; font-size: .9rem; }
+@media (min-width: 900px) {
+  .gate { grid-template-rows: none; grid-template-columns: 1.15fr 1fr; }
+  .gate-panel { border-radius: 0; margin: 0; padding: 40px; align-items: center; } .gate-logo { width: 190px; margin-bottom: 26px; } .gate h1 { font-size: 2.1rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gate .sun { animation: sunup 1.3s cubic-bezier(.2, .8, .3, 1) both; } @keyframes sunup { from { transform: translateY(210px); } }
+  .gate .plant { animation: sway 7s ease-in-out infinite alternate; } @keyframes sway { from { transform: rotate(-.8deg); } to { transform: rotate(1deg); } }
+}
+@media (prefers-reduced-motion: reduce) { .gate .bag.sit { animation: none; } }
