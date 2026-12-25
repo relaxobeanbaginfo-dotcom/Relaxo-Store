@@ -1,5 +1,10 @@
 # Relaxo store
 
+## Admin page and areas (v36)
+
+- The admin has its own page: **https://relaxobeanbag.com/admin** (`admin.html`). The store no longer links to it or loads its code. Old `/#/admin/...` links forward to it.
+- `bd-areas.js`: unions, post office areas and well-known town areas for "Find your area", loaded only when a customer uses the search. Unions and post offices are open data (MIT) from github.com/nuhil/bangladesh-geocode.
+
 ## Sizes, checkout and invoice update (v35)
 
 - Products can have sizes (and colours), each with its own price and stock: Admin → Products → Edit → "Customer chooses a size".

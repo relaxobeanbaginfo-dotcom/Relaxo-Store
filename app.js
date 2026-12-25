@@ -14,6 +14,7 @@
   })();
   const R = window.RELAXO_DATA;
   const KEY = 'relaxo-demo-v1';
+  const ADMIN_PAGE = !!window.RELAXO_ADMIN_PAGE; // relaxobeanbag.com/admin
   const $ = (s, r) => (r || document).querySelector(s);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const money = (n) => '৳ ' + Math.round(n).toLocaleString('en-US');
@@ -521,6 +522,8 @@
     if (!/^(\+?880|0)1[3-9]\d{8}$/.test(phone)) bad.push(['phone', f.dataset.quick === '1' ? lpT().errPhone : phone ? 'This number is not valid. Use 11 digits, for example 01XXXXXXXXX.' : 'Enter your mobile number.']);
     const division = String(fd.get('division') || ''), district = String(fd.get('district') || ''), upazila = String(fd.get('upazila') || '');
     const quick = f.dataset.quick === '1';
+    const union = quick ? '' : String(fd.get('union') || '').slice(0, 60);
+    const place = union && !address.toLowerCase().includes(union.toLowerCase()) ? `${address}, ${union}` : address;
     const note = String(fd.get('note') || '').trim().slice(0, 300);
     if (o.delivery === 'delivery' && window.BD_GEO && !quick) {
       if (!division) bad.push([f.elements.geoq ? 'geoq' : 'division', 'Search and choose your area, or pick it from the lists below.']);
@@ -553,9 +556,9 @@
       if (box) { box.innerHTML = errs.map((e) => `<p>${esc(e)}</p>`).join(''); box.focus(); }
       return;
     }
-    const geo = o.delivery === 'delivery' && !quick ? { division, district, upazila } : {};
-    const fullAddress = o.delivery === 'delivery' ? (quick ? address : [address, upazila, district, division ? division + ' Division' : ''].filter(Boolean).join(', ')) : '';
-    if (!quick) state.lastAddress = o.delivery === 'delivery' ? { division, district, upazila, address } : state.lastAddress;
+    const geo = o.delivery === 'delivery' && !quick ? Object.assign({ division, district, upazila }, union ? { union } : {}) : {};
+    const fullAddress = o.delivery === 'delivery' ? (quick ? address : [place, upazila, district, division ? division + ' Division' : ''].filter(Boolean).join(', ')) : '';
+    if (!quick) state.lastAddress = o.delivery === 'delivery' ? { division, district, upazila, union, address } : state.lastAddress;
     const extra = { note, source: orderSource(), landing: onLanding() ? lpc.slug : null, fb: fbData(), draftSession: FT().drafts ? draftId() : null };
     if (MANUAL[o.payment] && !pay) return openPaySheet(f, o.payment, t.total, phone);
 
@@ -833,7 +836,6 @@
           <a href="#/wishlist">Saved items</a>
           <a href="#/account">My account</a>
           ${deferredInstall ? '<button class="link" type="button" data-action="install">Install app</button>' : ''}
-          <a class="staff-link" href="#/admin">Admin</a>
         </nav>
       </aside>
     </div>`;
@@ -888,7 +890,7 @@
       <div class="ft-bottom">
         <div class="ft-legal">
           <span>© ${new Date().getFullYear()} ${name}. All rights reserved.</span>
-          <span class="ft-legal-links"><a href="#/policy/privacy">Privacy</a><a href="#/policy/terms">Terms</a><a href="#/admin" class="ft-staff">Staff login</a></span>
+          <span class="ft-legal-links"><a href="#/policy/privacy">Privacy</a><a href="#/policy/terms">Terms</a></span>
         </div>
         <a class="ft-made" href="https://forma.fehbbcbbq.workers.dev" target="_blank" rel="noopener" aria-label="Website made by Forma">Made by ${forma}<b>Forma</b></a>
       </div>
@@ -1207,64 +1209,75 @@
   const GEO_AKA = { // other spellings and names people use
     Chattogram: 'chittagong ctg', Barishal: 'barisal', Cumilla: 'comilla', Jashore: 'jessore', Bogura: 'bogra', "Cox's Bazar": 'coxsbazar cox bazar', Brahmanbaria: 'b baria', Chapainababganj: 'chapainawabganj nawabganj chapai', Jhenaidah: 'jhenidah', Netrakona: 'netrokona', Moulvibazar: 'maulvibazar', Khagrachhari: 'khagrachari', Lakshmipur: 'laxmipur', Narayanganj: 'narayangonj', Munshiganj: 'bikrampur',
   };
-  // Neighbourhood -> the Dhaka city thana it belongs to. Only used when that thana is in the list.
-  const GEO_NEAR = { Bashundhara: 'Vatara', Baridhara: 'Gulshan', Nikunja: 'Khilkhet', Farmgate: 'Tejgaon', 'Karwan Bazar': 'Tejgaon', Malibagh: 'Shahjahanpur', Moghbazar: 'Ramna', Shyamoli: 'Mohammadpur', Lalmatia: 'Mohammadpur', Wari: 'Wari', Banasree: 'Rampura', Bashabo: 'Sabujbagh', Mohakhali: 'Banani' };
   // Bangla names for the city thanas, so people can search in Bangla too.
-  const THANA_BN = { Adabor: 'আদাবর', Badda: 'বাড্ডা', Banani: 'বনানী', Bangshal: 'বংশাল', Bhashantek: 'ভাষানটেক', 'Bimanbandar (Airport)': 'বিমানবন্দর', Cantonment: 'ক্যান্টনমেন্ট', Chawkbazar: 'চকবাজার', Dakshinkhan: 'দক্ষিণখান', 'Darus Salam': 'দারুস সালাম', Demra: 'ডেমরা', Dhanmondi: 'ধানমন্ডি', Gendaria: 'গেন্ডারিয়া', Gulshan: 'গুলশান', Hatirjheel: 'হাতিরঝিল', Hazaribagh: 'হাজারীবাগ', Jatrabari: 'যাত্রাবাড়ী', Kadamtali: 'কদমতলী', Kafrul: 'কাফরুল', Kalabagan: 'কলাবাগান', Kamrangirchar: 'কামরাঙ্গীরচর', Khilgaon: 'খিলগাঁও', Khilkhet: 'খিলক্ষেত', Kotwali: 'কোতোয়ালী', Lalbagh: 'লালবাগ', Mirpur: 'মিরপুর', Mohammadpur: 'মোহাম্মদপুর', Motijheel: 'মতিঝিল', Mugda: 'মুগদা', 'New Market': 'নিউ মার্কেট', Pallabi: 'পল্লবী', Paltan: 'পল্টন', Ramna: 'রমনা', Rampura: 'রামপুরা', Rupnagar: 'রূপনগর', Sabujbagh: 'সবুজবাগ', 'Shah Ali': 'শাহ আলী', Shahbagh: 'শাহবাগ', Shahjahanpur: 'শাহজাহানপুর', 'Sher-e-Bangla Nagar': 'শেরেবাংলা নগর', Shyampur: 'শ্যামপুর', Sutrapur: 'সূত্রাপুর', Tejgaon: 'তেজগাঁও', 'Tejgaon Industrial Area': 'তেজগাঁও শিল্পাঞ্চল', Turag: 'তুরাগ', 'Uttara East': 'উত্তরা পূর্ব', 'Uttara West': 'উত্তরা পশ্চিম', Uttarkhan: 'উত্তরখান', Vatara: 'ভাটারা', Wari: 'ওয়ারী', 'Akbar Shah': 'আকবর শাহ', Bakalia: 'বাকলিয়া', Bandar: 'বন্দর', Bayazid: 'বায়েজিদ', Chandgaon: 'চান্দগাঁও', 'Double Mooring': 'ডবলমুরিং', EPZ: 'ইপিজেড', Halishahar: 'হালিশহর', Karnaphuli: 'কর্ণফুলী', Khulshi: 'খুলশী', Pahartali: 'পাহাড়তলী', Panchlaish: 'পাঁচলাইশ', Patenga: 'পতেঙ্গা', Sadarghat: 'সদরঘাট' };
-  const NEAR_BN = { Bashundhara: 'বসুন্ধরা', Baridhara: 'বারিধারা', Nikunja: 'নিকুঞ্জ', Farmgate: 'ফার্মগেট', 'Karwan Bazar': 'কারওয়ান বাজার', Malibagh: 'মালিবাগ', Moghbazar: 'মগবাজার', Shyamoli: 'শ্যামলী', Lalmatia: 'লালমাটিয়া', Banasree: 'বনশ্রী', Bashabo: 'বাসাবো', Mohakhali: 'মহাখালী' };
-  let geoList = null;
-  const geoFold = (t) => String(t || '').toLowerCase().replace(/[^a-z\u0980-\u09ff]+/g, '').replace(/ph/g, 'f').replace(/([bcdgjkpst])h/g, '$1').replace(/ee|ii|y/g, 'i').replace(/oo|ou|u/g, 'o').replace(/aa/g, 'a').replace(/w|v/g, 'b').replace(/z/g, 'j').replace(/(.)\1+/g, '$1');
+  const THANA_BN = { Adabor: 'আদাবর', Badda: 'বাড্ডা', Banani: 'বনানী', Bangshal: 'বংশাল', Bhashantek: 'ভাষানটেক', 'Bimanbandar (Airport)': 'বিমানবন্দর', Cantonment: 'ক্যান্টনমেন্ট', Chawkbazar: 'চকবাজার', Dakshinkhan: 'দক্ষিণখান', 'Darus Salam': 'দারুস সালাম', Demra: 'ডেমরা', Dhanmondi: 'ধানমন্ডি', Gendaria: 'গেন্ডারিয়া', Gulshan: 'গুলশান', Hatirjheel: 'হাতিরঝিল', Hazaribagh: 'হাজারীবাগ', Jatrabari: 'যাত্রাবাড়ী', Kadamtali: 'কদমতলী', Kafrul: 'কাফরুল', Kalabagan: 'কলাবাগান', Kamrangirchar: 'কামরাঙ্গীরচর', Khilgaon: 'খিলগাঁও', Khilkhet: 'খিলক্ষেত', Kotwali: 'কোতোয়ালী', Lalbagh: 'লালবাগ', Mirpur: 'মিরপুর', Mohammadpur: 'মোহাম্মদপুর', Motijheel: 'মতিঝিল', Mugda: 'মুগদা', 'New Market': 'নিউ মার্কেট', Pallabi: 'পল্লবী', Paltan: 'পল্টন', Ramna: 'রমনা', Rampura: 'রামপুরা', Rupnagar: 'রূপনগর', Sabujbagh: 'সবুজবাগ', 'Shah Ali': 'শাহ আলী', Shahbagh: 'শাহবাগ', Shahjahanpur: 'শাহজাহানপুর', 'Sher-e-Bangla Nagar': 'শেরেবাংলা নগর', Shyampur: 'শ্যামপুর', Sutrapur: 'সূত্রাপুর', Tejgaon: 'তেজগাঁও', 'Tejgaon Industrial Area': 'তেজগাঁও শিল্পাঞ্চল', Turag: 'তুরাগ', 'Uttara East': 'উত্তরা পূর্ব', 'Uttara West': 'উত্তরা পশ্চিম', Uttarkhan: 'উত্তরখান', Vatara: 'ভাটারা', Wari: 'ওয়ারী', 'Akbar Shah': 'আকবর শাহ', Bakalia: 'বাকলিয়া', Bandar: 'বন্দর', Bayazid: 'বায়েজিদ', Chandgaon: 'চান্দগাঁও', 'Double Mooring': 'ডবলমুরিং', EPZ: 'ইপিজেড', Halishahar: 'হালিশহর', Karnaphuli: 'কর্ণফুলী', Khulshi: 'খুলশী', Pahartali: 'পাহাড়তলী', Panchlaish: 'পাঁচলাইশ', Patenga: 'পতেঙ্গা', Sadarghat: 'সদরঘাট', 'Khulna Sadar': 'খুলনা সদর', Sonadanga: 'সোনাডাঙ্গা', Khalishpur: 'খালিশপুর', Daulatpur: 'দৌলতপুর', 'Khan Jahan Ali': 'খানজাহান আলী', Labanchara: 'লবণচরা', Harintana: 'হরিণটানা', Aranghata: 'আড়ংঘাটা', Boalia: 'বোয়ালিয়া', Rajpara: 'রাজপাড়া', Motihar: 'মতিহার', 'Shah Makhdum': 'শাহ মখদুম' };
+  let geoList = null; let geoHasAreas = false;
+  const geoFold = (t) => String(t || '').normalize('NFC').toLowerCase().replace(/\u09af\u09bc/g, 'য়').replace(/ণ/g, 'ন').replace(/ী/g, 'ি').replace(/ূ/g, 'ু').replace(/[শষ]/g, 'স').replace(/য(?!\u09bc)/g, 'জ').replace(/[ড়ঢ়]|[ডঢ]\u09bc/g, 'র').replace(/[ঁ\u09bc]/g, '').replace(/[^a-z0-9\u0980-\u09ff]+/g, '').replace(/ph/g, 'f').replace(/([bcdgjkpst])h/g, '$1').replace(/ee|ii|y/g, 'i').replace(/oo|ou|u/g, 'o').replace(/aa/g, 'a').replace(/w|v/g, 'b').replace(/z/g, 'j').replace(/(.)\1+/g, '$1');
+  /* Unions and local areas (bd-areas.js, about 5,200 places) load the first time someone uses the search. */
+  let areasLoading = null;
+  function loadAreas() {
+    if (window.BD_AREAS) return Promise.resolve();
+    if (!areasLoading) areasLoading = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/bd-areas.js?v=36'; sc.onload = res; sc.onerror = () => { areasLoading = null; sc.remove(); rej(new Error('areas')); }; document.head.appendChild(sc); });
+    return areasLoading;
+  }
   function geoIndex() {
-    if (geoList) return geoList;
+    if (geoList && geoHasAreas === !!window.BD_AREAS) return geoList;
+    geoHasAreas = !!window.BD_AREAS;
     geoList = [];
+    const key = (k) => [String(k).toLowerCase(), geoFold(k)];
     Object.keys(GEO()).forEach((div) => Object.keys(GEO()[div].d).forEach((dist) => {
-      const d = GEO()[div].d[dist]; const aka = GEO_AKA[dist] || '';
-      const put = (place, bn, kind, extra) => geoList.push({ div, dist, up: place, bn: bn || '', kind, show: extra || place || dist, dbn: d.bn, keys: [place ? extra || place : dist, bn || (place ? '' : d.bn)].concat(place ? [] : aka.split(' ')).filter(Boolean).map((k) => [String(k).toLowerCase(), geoFold(k)]), far: geoFold(dist + aka) + '|' + d.bn });
+      const d = GEO()[div].d[dist]; const aka = GEO_AKA[dist] || ''; const farD = geoFold(dist + aka) + '|' + geoFold(d.bn);
+      const put = (up, ubn, kind, area, abn) => geoList.push({ div, dist, up, ubn: ubn || '', area: area || '', bn: (area ? abn : up ? ubn : d.bn) || '', kind, show: area || up || dist, dbn: d.bn,
+        keys: [area || up || dist, area ? abn : up ? ubn : d.bn].concat(up ? [] : aka.split(' ')).filter(Boolean).map(key), upk: up ? [up, ubn].filter(Boolean).map(key) : [], far: farD + '|' + geoFold(up) + '|' + geoFold(ubn) });
+      const inside = (up, ubn) => String((window.BD_AREAS || {})[dist + '|' + up] || '').split(';').filter(Boolean).forEach((x) => {
+        const k = x[0] === '*' ? 'Area' : x[0] === '+' ? 'Post' : 'Union'; const [en, bn] = (k === 'Union' ? x : x.slice(1)).split('='); put(up, ubn, k, en, bn);
+      });
       put('', '', 'District');
-      (d.city || []).forEach((t) => put(t, THANA_BN[t] || '', 'Thana'));
-      d.up.forEach(([en, bn]) => put(en, bn, 'Upazila'));
-      if (dist === 'Dhaka') Object.keys(GEO_NEAR).forEach((k) => { if ((d.city || []).includes(GEO_NEAR[k]) && !(d.city || []).includes(k)) put(GEO_NEAR[k], NEAR_BN[k] || '', 'Area', k); });
+      (d.city || []).forEach((t) => { put(t, THANA_BN[t] || '', 'Thana'); inside(t, THANA_BN[t] || ''); });
+      d.up.forEach(([en, bn]) => { put(en, bn, 'Upazila'); inside(en, bn); });
     }));
     return geoList;
   }
+  const KIND_UP = { District: 3, Thana: 2.5, Upazila: 2.5, Area: 1.5, Union: 1, Post: 0 };
   function geoSearch(q) {
-    const raw = String(q || '').trim().toLowerCase(); const words = raw.split(/[\s,]+/).filter(Boolean); const fq = geoFold(raw);
+    const raw = String(q || '').trim().toLowerCase().replace(/\s+/g, ' '); const words = raw.split(/[\s,]+/).filter(Boolean).map(geoFold).filter(Boolean); const fq = geoFold(raw);
     if (!fq) return [];
+    const one = (keys) => { let b = 0; keys.forEach(([k, f]) => { b = Math.max(b, k === raw ? 100 : k.startsWith(raw) ? 90 : f === fq ? 85 : f.startsWith(fq) ? 75 : raw.length > 1 && k.includes(' ' + raw) ? 65 : fq.length > 2 && f.includes(fq) ? 55 : 0); }); return b; };
     const score = (r) => {
-      let best = 0;
-      r.keys.forEach(([k, f]) => { best = Math.max(best, k === raw ? 100 : k.startsWith(raw) ? 90 : f === fq ? 85 : f.startsWith(fq) ? 75 : fq.length > 2 && f.includes(fq) ? 55 : 0); });
-      if (!best && words.length > 1) { // "mirpur dhaka": one word is the place, the rest the district
-        const [a, ...rest] = words.map(geoFold);
-        if (r.keys.some(([, f]) => f.startsWith(a)) && rest.every((w) => r.far.includes(w) || r.keys.some(([, f]) => f.includes(w)))) best = 70;
+      let best = one(r.keys);
+      if (!best && words.length > 1 && words.every((w) => r.far.includes(w) || r.keys.some(([, f]) => f.includes(w))) && r.keys.some(([, f]) => words.some((w) => w.length > 1 && f.startsWith(w)))) best = 70; // "zinzira keraniganj"
+      if (!best && raw.length > 2) { // places inside a matching upazila, then upazilas inside a matching district
+        if (r.area && r.upk.some(([k, f]) => k.startsWith(raw) || f.startsWith(fq))) best = 34;
+        else if (r.up && !r.area && (r.dist.toLowerCase().startsWith(raw) || r.dbn.startsWith(raw) || r.far.startsWith(fq))) best = 30;
       }
-      if (!best && r.up && raw.length > 2 && (r.dist.toLowerCase().startsWith(raw) || r.dbn.startsWith(raw) || r.far.startsWith(fq))) best = 30; // places inside a matching district
-      return best && !r.up ? best + 3 : best;
+      return best && best + KIND_UP[r.kind];
     };
     let hits = geoIndex().map((r) => [score(r), r]).filter((x) => x[0]);
     if (!hits.length && fq.length > 3) { // small spelling mistakes
       const near = (a, b) => { let p = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[b.length]; };
       const lim = fq.length > 7 ? 2 : 1;
-      hits = geoIndex().map((r) => { const d = Math.min(...r.keys.map(([, f]) => Math.min(near(fq, f), near(fq, f.slice(0, fq.length))))); return [d <= lim ? 20 - d : 0, r]; }).filter((x) => x[0]);
+      hits = geoIndex().map((r) => { const d = Math.min(...r.keys.map(([, f]) => (Math.abs(f.length - fq.length) > 12 ? 9 : Math.min(near(fq, f), near(fq, f.slice(0, fq.length)))))); return [d <= lim ? 20 - 4 * d + KIND_UP[r.kind] : 0, r]; }).filter((x) => x[0]);
     }
-    return hits.sort((a, b) => b[0] - a[0] || a[1].show.localeCompare(b[1].show)).slice(0, 30).map((x) => x[1]);
+    return hits.sort((a, b) => b[0] - a[0] || a[1].show.localeCompare(b[1].show)).slice(0, 40).map((x) => x[1]);
   }
-  const geoFinder = () => (window.BD_GEO ? `<div class="geo-find"><label for="geoq">Find your area</label>
-      <span class="geo-in">${ICON.search}<input id="geoq" name="geoq" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Type area, thana or district" role="combobox" aria-expanded="false" aria-controls="geo-list" aria-autocomplete="list"></span>
+  const geoLabel = (a) => [a.union, a.upazila, a.district].filter(Boolean).join(', ');
+  const geoFinder = (a) => (window.BD_GEO ? `<div class="geo-find"><input type="hidden" name="union" value="${esc((a && a.union) || '')}"><label for="geoq">Find your area</label>
+      <span class="geo-in">${ICON.search}<input id="geoq" name="geoq" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" value="${esc(a && a.upazila ? geoLabel(a) : '')}" placeholder="Type your area, union or thana" role="combobox" aria-expanded="false" aria-controls="geo-list" aria-autocomplete="list"></span>
       <ul id="geo-list" class="geo-list" role="listbox" aria-label="Matching areas" hidden></ul></div>` : '');
   function geoShow(f, q) {
     const ul = f.querySelector('.geo-list'); const inp = f.elements.geoq; if (!ul) return;
     const hits = geoSearch(q); const typed = !!String(q || '').trim();
     ul.hidden = !typed; inp.setAttribute('aria-expanded', String(typed)); inp.removeAttribute('aria-activedescendant');
-    ul.innerHTML = hits.map((r, i) => `<li id="geo-o${i}" role="option" aria-selected="false" data-action="geo-pick" data-v="${esc([r.div, r.dist, r.up].join('|'))}"><b>${esc(r.show)}${r.bn ? ` <i>${esc(r.bn)}</i>` : !r.up ? ` <i>${esc(r.dbn)}</i>` : ''}</b><small>${r.kind === 'District' ? 'Whole district, then choose the upazila' : `${r.kind === 'Area' ? esc(r.up) + ' thana, ' : ''}${esc(r.dist)}, ${esc(r.div)}`}</small></li>`).join('') || (typed ? '<li class="geo-none">No match. Try another spelling, or choose from the lists below.</li>' : '');
+    ul.innerHTML = hits.map((r, i) => `<li id="geo-o${i}" role="option" aria-selected="false" data-action="geo-pick" data-v="${esc([r.div, r.dist, r.up, r.area].join('|'))}"><b>${esc(r.show)}${r.bn ? ` <i>${esc(r.bn)}</i>` : ''}</b><small>${r.kind === 'District' ? 'Whole district, then choose the upazila' : `${r.area ? esc(r.up) + ', ' : ''}${esc(r.dist)}${r.div === r.dist ? '' : ', ' + esc(r.div)}`}</small></li>`).join('') || (typed ? `<li class="geo-none">${window.BD_AREAS || !areasLoading ? 'Not found. Search your thana or upazila instead, then type the area name in the address box.' : 'Searching…'}</li>` : '');
     ul.scrollTop = 0;
   }
-  function geoPick(f, [div, dist, up]) {
+  function geoPick(f, [div, dist, up, area]) {
     const e = f.elements; if (!e.division) return;
     e.division.value = div;
     e.district.innerHTML = geoDistricts(div, dist); e.district.disabled = false; e.district.value = dist;
     e.upazila.innerHTML = geoUpazilas(div, dist, up); e.upazila.disabled = false; e.upazila.value = up || '';
     ['geoq', 'division', 'district', 'upazila'].forEach((k) => { const b = e[k] && e[k].closest('.bad'); if (b) clearFieldErrors(f, b); });
-    if (e.geoq) { e.geoq.value = up ? `${up}, ${dist}` : dist; geoShow(f, ''); }
+    if (e.geoq) { e.union.value = area || ''; geoShow(f, ''); e.geoq.value = geoLabel({ union: area, upazila: up, district: dist }); }
     geoZone(f);
     if (f.dataset.form === 'checkout') updateSummary(f);
     const next = up ? e.address : e.upazila; if (next) next.focus({ preventScroll: true });
@@ -1314,7 +1327,7 @@
         </fieldset>
         <fieldset><legend>Delivery</legend>
           ${ST().pickup ? '<label class="radio"><input type="radio" name="delivery" value="delivery" checked> Home delivery</label><label class="radio"><input type="radio" name="delivery" value="pickup"> Store pickup (free)</label>' : '<input type="hidden" name="delivery" value="delivery">'}
-          ${geoFinder()}
+          ${geoFinder(la)}
           <div class="addr-grid">
             <label>Division <select name="division" data-geo="division" autocomplete="address-level1"><option value="">Choose division</option>${window.BD_GEO ? Object.keys(window.BD_GEO).map((d) => `<option value="${esc(d)}" ${la.division === d ? 'selected' : ''}>${esc(d)} · ${esc(window.BD_GEO[d].bn)}</option>`).join('') : ''}</select></label>
             <label>District <select name="district" data-geo="district" autocomplete="address-level2" ${la.division ? '' : 'disabled'}>${geoDistricts(la.division, la.district)}</select></label>
@@ -1593,7 +1606,7 @@
         <label>Mobile number <input value="${esc(d.phone)}" disabled><small class="muted">This is your account ID and cannot be changed.</small></label>
         <label>Email (optional) <input name="email" type="email" autocomplete="email" value="${esc(d.email || '')}" placeholder="For order emails"></label>
         <h3>Delivery address</h3>
-        ${geoFinder()}
+        ${geoFinder(ad)}
         <div class="addr-grid">
           <label>Division <select name="division" data-geo="division"><option value="">Choose division</option>${Object.keys(GEO()).map((k) => `<option value="${esc(k)}" ${ad.division === k ? 'selected' : ''}>${esc(k)} · ${esc(GEO()[k].bn)}</option>`).join('')}</select></label>
           <label>District <select name="district" data-geo="district" ${ad.division ? '' : 'disabled'}>${geoDistricts(ad.division, ad.district)}</select></label>
@@ -2053,8 +2066,11 @@
   /* ---------- rendering and events ---------- */
   function render() {
     if (/access_token=|type=recovery|error_description=/.test(location.hash)) { const a = $('#app'); if (a) a.innerHTML = '<p class="loading">Signing you in…</p>'; return; }
-    const h = location.hash || '#/';
+    const h = location.hash || (ADMIN_PAGE ? '#/admin' : '#/');
+    if (!ADMIN_PAGE && h.indexOf('#/admin') === 0) { location.replace('/admin' + h); return; } // old admin links still work
+    if (ADMIN_PAGE && !/^#\/(admin|invoice)/.test(h)) { location.href = '/' + h; return; } // store pages open in the store
     if (h.indexOf('#/admin') === 0) {
+      document.title = 'Relaxo admin';
       $('#header').innerHTML = '';
       $('#footer').innerHTML = '';
       $('#chat').innerHTML = '';
@@ -2236,6 +2252,7 @@
     async 'cust-profile'(f) {
       const fd = new FormData(f);
       const address = { division: String(fd.get('division') || ''), district: String(fd.get('district') || ''), upazila: String(fd.get('upazila') || ''), address: String(fd.get('address') || '').trim() };
+      const un = String(fd.get('union') || ''); if (un && !address.address.toLowerCase().includes(un.toLowerCase())) address.address = [address.address, un].filter(Boolean).join(', '); // the union is kept with the exact address
       const btn = f.querySelector('button.btn'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
       try { await BE.customerSaveProfile(String(fd.get('name') || '').trim(), String(fd.get('email') || '').trim(), address); state.lastAddress = address.district ? address : state.lastAddress; save(); toast('Your details are saved.'); acct = { data: null, loading: false, error: '' }; render(); }
       catch (e) { toast(e.message); if (btn) { btn.disabled = false; btn.textContent = 'Save my details'; } }
@@ -2409,7 +2426,7 @@
   });
   document.addEventListener('input', (e) => {
     const t = e.target; if (!t || !t.form && !t.dataset) return;
-    if (t.name === 'geoq') geoShow(t.form, t.value);
+    if (t.name === 'geoq') { geoShow(t.form, t.value); if (!window.BD_AREAS) loadAreas().then(() => { if (t.isConnected && document.activeElement === t) geoShow(t.form, t.value); }).catch(() => {}); }
     if (t.dataset.optqty && SEL[t.dataset.optqty]) SEL[t.dataset.optqty].qty = t.value;
     const b = t.closest('.bad'); if (b && t.form) clearFieldErrors(t.form, b);
   });
@@ -2418,7 +2435,7 @@
     if (t.dataset && t.dataset.optqty && SEL[t.dataset.optqty]) t.value = optQty(t.dataset.optqty);
     if (t.dataset && 'autosort' in t.dataset) FORMS['shop-filter'](t.form);
     if (t.name === 'rating' && t.closest('.rate')) t.closest('.rate').querySelector('.rate-say').textContent = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'][+t.value] || '';
-    if (t.dataset && t.dataset.geo && t.form && t.form.elements.geoq) { t.form.elements.geoq.value = ''; const b = t.form.querySelector('.geo-find.bad'); if (b) clearFieldErrors(t.form, b); }
+    if (t.dataset && t.dataset.geo && t.form && t.form.elements.geoq) { const e2 = t.form.elements; e2.union.value = ''; e2.geoq.value = e2.upazila.value ? geoLabel({ upazila: e2.upazila.value, district: e2.district.value }) : ''; const b = t.form.querySelector('.geo-find.bad'); if (b) clearFieldErrors(t.form, b); }
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && document.getElementById('optsheet')) return closeSheet();
@@ -2435,6 +2452,9 @@
       li.forEach((x, k) => x.setAttribute('aria-selected', String(k === i))); li[i].scrollIntoView({ block: 'nearest' }); t.setAttribute('aria-activedescendant', li[i].id);
     } else if (e.key === 'Enter') { e.preventDefault(); if (!ul.hidden && li.length) geoPick(t.form, li[Math.max(0, i)].dataset.v.split('|')); } else if (e.key === 'Escape') geoShow(t.form, '');
   });
+  document.addEventListener('focusin', (e) => { if (e.target.name === 'geoq') { loadAreas().catch(() => {}); if (e.target.value) e.target.select(); } });
+  // Left the search without choosing: show the area that is really selected, so the two never disagree.
+  document.addEventListener('focusout', (e) => { const t = e.target; if (t.name !== 'geoq') return; setTimeout(() => { if (!t.isConnected || document.activeElement === t || !t.form.elements.upazila.value) return; const e2 = t.form.elements; geoShow(t.form, ''); t.value = geoLabel({ union: e2.union.value, upazila: e2.upazila.value, district: e2.district.value }); }, 300); });
   document.addEventListener('pointerdown', (e) => { document.querySelectorAll('.geo-list:not([hidden])').forEach((ul) => { if (!ul.parentElement.contains(e.target)) { ul.hidden = true; const i = ul.parentElement.querySelector('input'); if (i) i.setAttribute('aria-expanded', 'false'); } }); });
   document.addEventListener('submit', (e) => {
     const f = e.target.closest && e.target.closest('form[data-form]');
@@ -2503,6 +2523,7 @@
     navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
   }
   async function boot() {
+    if (ADMIN_PAGE && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#/admin');
     captureSource();
     if (BE) {
       // Show the shop at once from what this phone saved last time; refresh from the server in the background.
@@ -2553,5 +2574,5 @@
     $('#app').innerHTML = `<div class="sk sk-hero"></div><div class="sk sk-line w40"></div><div class="sk-row">${'<div class="sk sk-tile"></div>'.repeat(4)}</div><div class="sk sk-line w40"></div><div class="sk-grid">${'<div><div class="sk sk-card"></div><div class="sk sk-line"></div><div class="sk sk-line w60"></div></div>'.repeat(4)}</div>`;
   }
   window.RELAXO_SYNC_STATUS = (s, msg) => { if (s === 'error') toast('Not saved to the server: ' + msg); };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+  if (document.readyState === 'loading' || (ADMIN_PAGE && !window.RELAXO_ADMIN)) document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

@@ -163,17 +163,17 @@
           <button class="btn small">${loginMode === 'in' ? 'Sign in' : loginMode === 'up' ? 'Create account' : 'Send reset link'}</button>
         </form>
         <p class="small">${loginMode !== 'in' ? '<button class="link" data-a="login-mode" data-m="in">Back to sign in</button>' : '<button class="link" data-a="login-mode" data-m="up">First time? Create your password</button> · <button class="link" data-a="login-mode" data-m="reset">Forgot password?</button>'}</p>
-        <p><a href="#/">Back to the store</a></p></section>`;
+        <p><a href="/">Back to the store</a></p></section>`;
     }
     if (RL.BE && RL.BE.offline) return `<section class="admin-login"><img src="logo-wide.png" alt="Relaxo Bean Bag" class="login-logo"><h1>Cannot reach the server</h1>
-      <p class="muted">Check your internet connection, then try again.</p><button class="btn" data-a="reload">Try again</button><p><a href="#/">Back to the store</a></p></section>`;
+      <p class="muted">Check your internet connection, then try again.</p><button class="btn" data-a="reload">Try again</button><p><a href="/">Back to the store</a></p></section>`;
     return `<section class="admin-login"><h1>Staff admin (demo)</h1>
       <p class="muted">Pick a demo role. Each role sees only its own tabs. No password is checked in this demo.</p>
       <form class="stack" data-aform="admin-login">
         <label>Role <select name="role">${Object.keys(PERMS).map((r) => `<option>${r}</option>`).join('')}</select></label>
         <button class="btn small">Enter admin</button>
       </form>
-      <p><a href="#/">Back to the store</a></p></section>`;
+      <p><a href="/">Back to the store</a></p></section>`;
   }
 
   /* ---------- tabs ---------- */
@@ -470,7 +470,7 @@ Sample refill, refills, 390, 25</textarea></label>
   function editor() {
     const st = S().site;
     const sh = st.show;
-    return `<div class="ahead"><h1>Easy editor</h1><a class="btn ghost small" href="#/" target="_blank" rel="noopener">View store</a></div>
+    return `<div class="ahead"><h1>Easy editor</h1><a class="btn ghost small" href="/" target="_blank" rel="noopener">View store</a></div>
       <p class="help">Change what customers see. Each box has its own Save button. Changes show on the store straight away.</p>
 
 
@@ -894,7 +894,7 @@ Sample refill, refills, 390, 25</textarea></label>
     const box = (title, inner, form) => `<section class="acard"><h2>${title}</h2><form class="stack" data-aform="${form}">${inner}<button class="btn small">Save</button></form></section>`;
     const onoff = (name, on, label) => `<label class="check"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}> ${label}</label>`;
     const sf = st.steadfast;
-    return `<div class="ahead"><h1>Store settings</h1><a class="btn ghost small" href="#/" target="_blank" rel="noopener">View store</a></div>
+    return `<div class="ahead"><h1>Store settings</h1><a class="btn ghost small" href="/" target="_blank" rel="noopener">View store</a></div>
       <p class="help">Each box saves on its own. Changes apply to the store and checkout straight away.</p>
       ${box('Business', `<label>Business name <input name="businessName" required value="${esc(st.businessName)}"></label>
         <p class="help">Shown on invoices, policies and emails. Phone, email and address are in Easy editor → Contact details.</p>`, 'set-business')}
@@ -1193,7 +1193,7 @@ Sample refill, refills, 390, 25</textarea></label>
     return `Hello, thank you for your message about "${text.slice(0, 80)}". [Demo draft: staff must check the order before sending.] Please share your order number so we can check the status for you.`;
   }
 
-  const savedFlash = (what) => { flashAdmin = `<p class="notice">${esc(what)} saved. <a href="#/" target="_blank" rel="noopener">View store</a></p>`; };
+  const savedFlash = (what) => { flashAdmin = `<p class="notice">${esc(what)} saved. <a href="/" target="_blank" rel="noopener">View store</a></p>`; };
   const ACT = {
     async 'order-del'(el) {
       const o = S().orders.find((x) => x.id === el.dataset.id);
@@ -1876,7 +1876,7 @@ Sample refill, refills, 390, 25</textarea></label>
       <header class="admin-top">
         <button class="amenu-btn" data-a="admin-menu" aria-label="Admin menu">☰</button>
         <strong>Relaxo admin</strong>
-        <a class="view-store" href="#/">View store</a>
+        <a class="view-store" href="/">View store</a>
       </header>
       <aside class="admin-side">
         <div class="admin-who"><span class="avatar" aria-hidden="true">${esc((BEa() && BEa().email ? BEa().email : role())[0].toUpperCase())}</span><div><strong>${esc(role())}</strong><span title="${esc(BEa() && BEa().email ? BEa().email : '')}">${esc(BEa() && BEa().email ? BEa().email : 'Demo mode')}</span></div></div>

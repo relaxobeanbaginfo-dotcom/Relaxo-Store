@@ -1,8 +1,8 @@
 /* Relaxo service worker: always loads the newest version when online,
    and falls back to the saved copy when the visitor is offline.
    Shop data (products, orders, chat) always comes from the server. */
-const CACHE = 'relaxo-v35';
-const SHELL = ['./', 'index.html', 'styles.css', 'supabase-config.js', 'backend.js', 'data.js', 'bd-geo.js', 'app.js', 'admin-growth.js', 'admin.js',
+const CACHE = 'relaxo-v36';
+const SHELL = ['./', 'index.html', 'styles.css', 'supabase-config.js', 'backend.js', 'data.js', 'bd-geo.js', 'app.js',
   'manifest.json', 'logo-wide.png', 'logo-full.png', 'icons/mark.png', 'logos/bkash.png', 'logos/nagad.png', 'logos/cod.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -21,6 +21,6 @@ self.addEventListener('fetch', (e) => {
         if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
         return res;
       })
-      .catch(() => caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || caches.match('index.html')))
+      .catch(() => caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || caches.match(url.pathname === '/admin' ? 'admin' : 'index.html')))
   );
 });
