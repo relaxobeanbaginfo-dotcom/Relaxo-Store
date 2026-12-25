@@ -1,5 +1,14 @@
 # Relaxo store
 
+## Sizes, checkout and invoice update (v35)
+
+- Products can have sizes (and colours), each with its own price and stock: Admin → Products → Edit → "Customer chooses a size".
+  Needs `supabase/v8_size_prices.sql` run once, so the server accepts each size's price.
+- Product cards open a "Select options" sheet; adding to the cart shows an animated card at the top.
+- Checkout marks the missing field and moves to it. "Find your area" searches every district, upazila and city thana in English or Bangla.
+- Admin → Orders shows the full address, photo, size, colour and totals. New A4 invoice (print or save as PDF).
+- `logo-wide.png`, `logo-full.png` (print) and `icons/mark.png` have clear backgrounds. The old `.jpg` files are no longer used.
+
 ## Security update (v33)
 
 - `_headers`: HTTPS-only (HSTS), no framing by other sites, camera/mic/location blocked.

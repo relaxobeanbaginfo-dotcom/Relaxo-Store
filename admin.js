@@ -154,7 +154,7 @@
     if (BEa()) {
       const t = { in: 'Admin sign in', up: 'Create your admin password', reset: 'Reset your password' }[loginMode];
       const note = flashAdmin; flashAdmin = '';
-      return `<section class="admin-login"><img src="logo.jpg" alt="Relaxo" width="56" height="56"><h1>${t}</h1>
+      return `<section class="admin-login"><img src="logo-wide.png" alt="Relaxo Bean Bag" class="login-logo"><h1>${t}</h1>
         ${note || ''}
         <p class="muted">${loginMode === 'up' ? 'First time here? Use the email the owner added to the staff list, and choose a password of at least 8 characters.' : loginMode === 'reset' ? 'We will email you a link to choose a new password.' : 'For the shop team only. Use the email the owner added to the staff list.'}</p>
         <form class="stack" data-aform="admin-login" data-mode="${loginMode}">
@@ -165,7 +165,7 @@
         <p class="small">${loginMode !== 'in' ? '<button class="link" data-a="login-mode" data-m="in">Back to sign in</button>' : '<button class="link" data-a="login-mode" data-m="up">First time? Create your password</button> · <button class="link" data-a="login-mode" data-m="reset">Forgot password?</button>'}</p>
         <p><a href="#/">Back to the store</a></p></section>`;
     }
-    if (RL.BE && RL.BE.offline) return `<section class="admin-login"><img src="logo-wide.jpg" alt="Relaxo Bean Bag" class="login-logo"><h1>Cannot reach the server</h1>
+    if (RL.BE && RL.BE.offline) return `<section class="admin-login"><img src="logo-wide.png" alt="Relaxo Bean Bag" class="login-logo"><h1>Cannot reach the server</h1>
       <p class="muted">Check your internet connection, then try again.</p><button class="btn" data-a="reload">Try again</button><p><a href="#/">Back to the store</a></p></section>`;
     return `<section class="admin-login"><h1>Staff admin (demo)</h1>
       <p class="muted">Pick a demo role. Each role sees only its own tabs. No password is checked in this demo.</p>
@@ -223,7 +223,7 @@
   const waNum = (ph) => { const d = String(ph || '').replace(/[^0-9]/g, '').slice(-10); return d.length === 10 ? '880' + d : ''; };
   function waTemplates(o) {
     const name = (o.customer && o.customer.name) || '';
-    const items = (o.items || []).map((it) => `${it.name} x ${it.qty}`).join(', ');
+    const items = (o.items || []).map((it) => `${it.name}${it.label && it.label !== 'Standard' ? ` (${it.label})` : ''} x ${it.qty}`).join(', ');
     const shop = ST().businessName || 'Relaxo Bean Bag';
     const site = location.origin;
     return [
@@ -235,26 +235,47 @@
     ];
   }
 
-  function orders() {
-    return `<h1>Orders</h1>
-      <p class="help">Change the status and the customer can see it on the Track order page.</p>
-      ${EXT ? EXT.ordersTop() : ''}
-      <ul class="olist">${S().orders.map((o) => `<li class="acard">
-        <div class="ohead"><strong>${esc(o.id)}</strong><span class="ototal">${money(o.total)}</span></div>
-        <p class="small">${esc(o.customer.name)} · <a href="tel:${esc(o.customer.phone)}">${esc(o.customer.phone)}</a></p>
-        <p class="small muted">${esc(o.createdAt)} · ${esc(o.channel)} · ${esc(o.payment)} (${esc(o.paymentStatus)})</p>
-        <p class="small muted">${o.items.map((it) => `${esc(it.name)} (${esc(it.label)}) × ${it.qty}`).join(', ')}</p>
-        ${EXT ? EXT.orderExtras(o) : ''}
-        ${o.manualPay ? `<p class="small ${o.manualPay.status === 'pending' ? 'low' : ''}">${esc(o.manualPay.method)} TrxID ${esc(o.manualPay.trxId)}: ${o.manualPay.status === 'pending' ? '<a href="#/admin/payments">waiting for verification</a>' : o.manualPay.by === 'Automatic (SMS)' ? '<span class="auto-ok">Paid, checked automatically</span>' : esc(o.manualPay.status)}</p>${o.manualPay.autoNote && o.manualPay.status === 'pending' ? `<p class="small low">${esc(o.manualPay.autoNote)}</p>` : ''}` : ''}
+  /* One order with everything needed to pack and deliver it. */
+  function orderCard(o) {
+    const c = o.customer || {}; const wa = waNum(c.phone);
+    const place = c.address || (o.pickupPoint ? 'Store pickup: ' + ((S().pickupPoints.find((x) => x.id === o.pickupPoint) || {}).name || o.pickupPoint) : o.delivery || '');
+    const full = [c.name, c.phone, place].filter(Boolean).join('\n');
+    const sum = (l, v) => `<div><dt>${l}</dt><dd>${v}</dd></div>`;
+    const pieces = (o.items || []).reduce((n, it) => n + Number(it.qty || 0), 0);
+    return `<li class="acard ocard">
+        <div class="ohead"><div><strong>${esc(o.id)}</strong><span class="ost ost-${esc(String(o.status).toLowerCase())}">${esc(o.status)}</span><small>${esc(o.createdAt)} · ${esc(o.channel || 'Web')}</small></div><span class="ototal">${money(o.total)}</span></div>
+        ${EXT ? EXT.orderExtras(Object.assign({}, o, { note: '' })) : ''}
+        <section class="oaddr"><h3>Deliver to</h3>
+          <p><b>${esc(c.name || 'Customer')}</b>${c.phone ? ` <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''}</p>
+          <p>${esc(place) || '<span class="low">No address given</span>'}</p>
+          ${c.zone ? `<p class="small muted">${esc(c.zone)}</p>` : ''}${c.email ? `<p class="small"><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></p>` : ''}
+          <button type="button" class="link small" data-a="copy" data-text="${esc(full)}">Copy name, phone and address</button>
+        </section>
+        ${o.note ? `<p class="onote"><b>Customer note:</b> ${esc(o.note)}</p>` : ''}
+        <section class="oitems"><h3>${pieces} item${pieces === 1 ? '' : 's'} ordered</h3>
+          <ul>${(o.items || []).map((it) => { const x = RL.itemInfo(it); return `<li>
+            ${x.p ? `<a class="oi-pic" href="#/product/${esc(x.p.slug)}" target="_blank" rel="noopener" aria-label="See ${esc(it.name)} on the store">${x.pic}</a>` : `<span class="oi-pic">${x.pic}</span>`}
+            <div><b>${esc(it.name)}</b><p class="oi-tags">${x.size ? `<span>Size <b>${esc(x.size)}</b></span>` : ''}${x.color ? `<span>${x.hex ? `<i style="background:${esc(x.hex)}"></i>` : ''}Colour <b>${esc(x.color)}</b></span>` : ''}${x.label ? `<span>${esc(x.label)}</span>` : ''}<span>Qty <b>${esc(it.qty)}</b></span></p><small class="muted">${money(it.unit)} each</small></div>
+            <strong>${money(it.unit * it.qty)}</strong></li>`; }).join('')}</ul>
+        </section>
+        <dl class="osum">${sum('Subtotal', money(o.subtotal))}${o.discount ? sum('Discount', '− ' + money(o.discount)) : ''}${sum('Delivery', o.shipping ? money(o.shipping) : 'Free')}${o.codFee ? sum('Cash on delivery fee', money(o.codFee)) : ''}${o.giftUsed ? sum('Gift card', '− ' + money(o.giftUsed)) : ''}${o.loyaltyUsed ? sum('Loyalty points', '− ' + money(o.loyaltyUsed)) : ''}${sum('<b>Total</b>', `<b>${money(o.total)}</b>`)}${sum('Payment', `${esc(o.payment)}<br><small>${esc(o.paymentStatus)}</small>`)}</dl>
+        ${o.manualPay ? `<p class="small ${o.manualPay.status === 'pending' ? 'low' : ''}">${esc(o.manualPay.method)} TrxID ${esc(o.manualPay.trxId)}${o.manualPay.sender ? ` from ${esc(o.manualPay.sender)}` : ''}: ${o.manualPay.status === 'pending' ? '<a href="#/admin/payments">waiting for verification</a>' : o.manualPay.by === 'Automatic (SMS)' ? '<span class="auto-ok">Paid, checked automatically</span>' : esc(o.manualPay.status)}</p>${o.manualPay.autoNote && o.manualPay.status === 'pending' ? `<p class="small low">${esc(o.manualPay.autoNote)}</p>` : ''}` : ''}
         ${EXT ? EXT.courierLine(o) : o.courier ? `<p class="small">Steadfast · consignment ${esc(o.courier.consignmentId)} · tracking ${esc(o.courier.tracking)}</p>` : ''}
         <label>Status <select id="st-${esc(o.id)}" data-a-change="order-status" data-id="${esc(o.id)}">${STATUSES.map((st) => `<option ${st === o.status ? 'selected' : ''}>${st}</option>`).join('')}</select></label>
         <div class="row wrap">
           <a class="btn ghost small" href="#/invoice/${esc(o.id)}" target="_blank" rel="noopener">Invoice</a>
           ${['Owner', 'Manager'].includes(role()) ? `<button class="btn ghost small danger" data-a="order-del" data-id="${esc(o.id)}">Delete</button>` : ''}
-          ${waNum(o.customer.phone) ? `<details class="wa-menu"><summary class="btn small wa-btn">WhatsApp customer</summary><div>${waTemplates(o).map(([l, t]) => `<a href="https://wa.me/${waNum(o.customer.phone)}?text=${encodeURIComponent(t)}" target="_blank" rel="noopener">${l}</a>`).join('')}</div></details>` : ''}
+          ${wa ? `<details class="wa-menu"><summary class="btn small wa-btn">WhatsApp customer</summary><div>${waTemplates(o).map(([l, t]) => `<a href="https://wa.me/${wa}?text=${encodeURIComponent(t)}" target="_blank" rel="noopener">${l}</a>`).join('')}</div></details>` : ''}
           ${ST().steadfast.on && ST().steadfast.connected && (!o.courier || o.courier.state === 'failed') && o.delivery === 'Delivery' && o.status !== 'Delivered' ? `<button class="btn small" data-a="send-steadfast" data-id="${esc(o.id)}" ${o.manualPay && o.manualPay.status === 'pending' ? 'disabled title="Verify the payment first"' : ''}>Send to Steadfast</button>` : ''}
         </div>
-      </li>`).join('') || '<li class="muted">No orders yet.</li>'}</ul>`;
+      </li>`;
+  }
+
+  function orders() {
+    return `<h1>Orders</h1>
+      <p class="help">Change the status and the customer can see it on the Track order page.</p>
+      ${EXT ? EXT.ordersTop() : ''}
+      <ul class="olist">${S().orders.map(orderCard).join('') || '<li class="muted">No orders yet.</li>'}</ul>`;
   }
 
   function importView() {
@@ -571,14 +592,52 @@ Sample refill, refills, 390, 25</textarea></label>
           <div class="pinfo">
             <strong>${esc(p.name)}</strong>
             <span class="small muted">${esc((S().categories.find((c) => c.slug === p.category) || {}).name || p.category)} · <span class="${stock <= 5 ? 'low' : ''}">${stock} in stock</span>${p.images && p.images.length ? '' : ' · <span class="low">No photo</span>'}</span>
-            <label class="price-edit">৳ <input class="narrow" type="number" min="1" value="${p.price}" data-a-change="price" data-id="${p.id}" aria-label="Price for ${esc(p.name)}"></label>
+            ${isMulti(p) ? `<span class="small"><b>${money(RL.priceSpan(p).min)}${RL.priceSpan(p).max > RL.priceSpan(p).min ? ' – ' + money(RL.priceSpan(p).max) : ''}</b> · ${p.variants.map((v) => esc(v.label)).join(', ')}</span>` : `<label class="price-edit">৳ <input class="narrow" type="number" min="1" value="${p.price}" data-a-change="price" data-id="${p.id}" aria-label="Price for ${esc(p.name)}"></label>`}
           </div>
           <div class="pact"><a class="btn small" href="#/admin/products/edit/${p.id}">Edit</a><button class="btn ghost small danger" data-a="product-del" data-id="${p.id}">Delete</button></div>
         </li>`;
       }).join('')}</ul>`;
   }
 
+  /* Products with sizes or colours: each one is a row with its own price and stock. */
+  const isMulti = (p) => p.variants.length > 1 || p.variants.some((v) => v.size || v.color);
+  function vRow(v) {
+    const color = v.color || (!v.size && v.label && v.label !== 'Standard' ? v.label : '');
+    const known = !color || COLOR_PRESETS.some(([n]) => n === color);
+    const p = v.id && S().products.find((x) => x.variants.includes(v));
+    return `<div class="vrow" data-vid="${esc(v.id || '')}" data-hex="${esc(v.hex || '')}">
+      <label>Size <input data-f="size" value="${esc(v.size || '')}" placeholder="XXL" maxlength="24"></label>
+      <label>Colour <select data-f="color"><option value="">None</option>${known ? '' : `<option selected>${esc(color)}</option>`}${COLOR_PRESETS.map(([n]) => `<option ${n === color ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      <label>Price (৳) <input data-f="price" type="number" min="1" inputmode="numeric" value="${v.price || (p ? p.price : '') || ''}"></label>
+      <label>Regular (৳) <input data-f="was" type="number" min="1" inputmode="numeric" value="${v.compareAt || (p && !v.price ? p.compareAt : '') || ''}" placeholder="Optional"></label>
+      <label>Stock <input data-f="stock" type="number" min="0" inputmode="numeric" value="${v.stock == null ? '' : v.stock}"></label>
+      <button type="button" class="vdel" data-a="vrow-del" aria-label="Remove this size">✕</button></div>`;
+  }
+  function readRows(f, id, old, errs) {
+    const out = []; const seen = new Set(); const used = new Set();
+    [...f.querySelectorAll('.vrow')].forEach((r, i) => {
+      const g = (k) => r.querySelector(`[data-f="${k}"]`).value.trim();
+      const size = g('size'), color = g('color'), price = parseInt(g('price'), 10), was = parseInt(g('was'), 10), stock = parseInt(g('stock'), 10);
+      const n = `Row ${i + 1}${size ? ' (' + size + ')' : ''}`;
+      if (!size && !color) errs.push(`${n}: type a size or choose a colour.`);
+      if (!(price > 0)) errs.push(`${n}: type a price above 0.`);
+      if (!(stock >= 0)) errs.push(`${n}: type the stock (0 or more).`);
+      const label = [size, color].filter(Boolean).join(' · ');
+      if (label && seen.has(label.toLowerCase())) errs.push(`${n}: ${label} is there twice.`);
+      seen.add(label.toLowerCase());
+      let vid = r.dataset.vid;
+      if (!vid) { const base = `${id}-${slugify(label)}`; vid = base; let k = 2; while (used.has(vid) || (old && old.variants.some((x) => x.id === vid))) vid = base + '-' + k++; }
+      used.add(vid);
+      const preset = COLOR_PRESETS.find(([c]) => c === color);
+      out.push({ id: vid, label: label || 'Standard', size, color, hex: color ? (preset ? preset[1] : r.dataset.hex || '#8A8A8A') : '#D9C8A9', price, compareAt: was > price ? was : null, stock: Math.max(0, stock || 0) });
+    });
+    if (!out.length) errs.push('Add at least one size.');
+    // Bigger prices need the database to know about size prices, or it would refuse those orders.
+    if (BEa() && RL.serverV < 8 && new Set(out.map((v) => v.price)).size > 1) errs.push('Different prices for each size need the v8 database update first. Supabase → SQL Editor → run supabase/v8_size_prices.sql.');
+    return out;
+  }
   function productForm(p) {
+    const multi = !!p && isMulti(p);
     const key = p ? p.id : 'new';
     if (draft.key !== key) draft = { key, images: p && p.images ? p.images.slice() : [] };
     return `<p><a href="#/admin/products">← Back to products</a></p>
@@ -594,18 +653,26 @@ Sample refill, refills, 390, 25</textarea></label>
           <label>Category <select name="category">${S().categories.map((c) => `<option value="${esc(c.slug)}" ${p && p.category === c.slug ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
           <p class="help">Need a new category? <a href="#/admin/categories">Add one here</a>.</p>
         </section>
-        <section class="acard"><h2>3. Price</h2>
-          <div class="two-col">
-            <label>Selling price (৳) <input name="price" type="number" min="1" inputmode="numeric" required value="${p ? p.price : ''}"></label>
-            <label>Regular price (৳, optional) <input name="compareAt" type="number" min="1" inputmode="numeric" value="${p && p.compareAt ? p.compareAt : ''}"></label>
+        <section class="acard"><h2>3. Price, sizes and stock</h2>
+          <div class="vmode">
+            <label class="check"><input type="radio" name="vmode" value="one" data-a-change="vmode" ${multi ? '' : 'checked'}> One price, no sizes to choose</label>
+            <label class="check"><input type="radio" name="vmode" value="many" data-a-change="vmode" ${multi ? 'checked' : ''}> Customer chooses a size (or colour)</label>
           </div>
-          <p class="help">Fill in the regular price to show a discount badge, for example −15%.</p>
+          <div class="vbox" data-v="one" ${multi ? 'hidden' : ''}>
+            <div class="two-col">
+              <label>Selling price (৳) <input name="price" type="number" min="1" inputmode="numeric" value="${p ? p.price : ''}"></label>
+              <label>Regular price (৳, optional) <input name="compareAt" type="number" min="1" inputmode="numeric" value="${p && p.compareAt ? p.compareAt : ''}"></label>
+            </div>
+            <label>How many do you have? <input name="stock" type="number" min="0" inputmode="numeric" value="${p ? p.variants.reduce((a, v) => a + v.stock, 0) : ''}"></label>
+          </div>
+          <div class="vbox" data-v="many" ${multi ? '' : 'hidden'}>
+            <p class="help">One row for each size. Give every size its own price: the price on the store changes when the customer picks a size. Leave colour empty if there is only one.</p>
+            <div id="vrows">${(multi ? p.variants : []).map(vRow).join('')}</div>
+            <p class="vadd"><span>Add a size:</span>${['S', 'M', 'L', 'XL', 'XXL', 'XXXL'].map((z) => `<button type="button" class="btn ghost small" data-a="vrow-add" data-size="${z}">${z}</button>`).join('')}<button type="button" class="btn ghost small" data-a="vrow-add" data-size="">Other</button></p>
+          </div>
+          <p class="help">Fill in the regular price to show a discount badge, for example −15%. The shop stops selling a size when its stock reaches 0.</p>
         </section>
-        <section class="acard"><h2>4. Stock</h2>
-          <label>How many do you have? <input name="stock" type="number" min="0" inputmode="numeric" required value="${p ? p.variants.reduce((a, v) => a + v.stock, 0) : ''}"></label>
-          <p class="help">The shop stops selling this product when the stock reaches 0.</p>
-        </section>
-        <section class="acard"><h2>5. Description</h2>
+        <section class="acard"><h2>4. Description</h2>
           <label>Description <textarea name="description" rows="4" placeholder="Size, fabric, filling, care">${esc(p ? p.description : '')}</textarea></label>
           <label class="check"><input type="checkbox" name="bestSeller" ${p && p.bestSeller ? 'checked' : ''}> Show as best seller (HOT tag)</label>
         </section>
@@ -683,7 +750,7 @@ Sample refill, refills, 390, 25</textarea></label>
       if (!(stock >= 0) && oldColours.length) stock = oldColours.reduce((a, c) => a + c.stock, 0);
       if (!(stock >= 0)) errors.push('Stock is empty. Type how many you have, for example 10.');
       const existing = name ? S().products.find((p) => p.name.toLowerCase() === name.toLowerCase()) : null;
-      if (existing) notes.push('Already in the shop: it will be updated.');
+      if (existing) notes.push(isMulti(existing) ? 'Already in the shop with sizes: its sizes, prices and stock stay as they are.' : 'Already in the shop: it will be updated.');
       return {
         line: i + 2, name, price, compareAt: cmp > price ? cmp : null, catText, catSlug: cat ? cat.slug : slugify(catText),
         colours: [], stock: stock >= 0 ? stock : 0, description: r.description || '', bestSeller: /^(y|yes|true|1|hot)$/i.test(r.best_seller || ''),
@@ -761,8 +828,10 @@ Sample refill, refills, 390, 25</textarea></label>
       const old = r.existing && S().products.includes(r.existing) ? r.existing : null;
       const id = old ? old.id : nextProductId();
       const keep = (label) => { const v = old && old.variants.find((x) => x.label === label); return v ? v.id : `${id}-${slugify(label)}`; };
-      const variants = [{ id: (old && old.variants.length === 1) ? old.variants[0].id : keep('Standard'), label: 'Standard', hex: '#D9C8A9', stock: r.stock }];
+      const sized = !!old && isMulti(old); // sizes and their prices are kept; edit them in the product itself
+      const variants = sized ? old.variants : [{ id: (old && old.variants.length === 1) ? old.variants[0].id : keep('Standard'), label: 'Standard', hex: '#D9C8A9', stock: r.stock }];
       const data = { name: r.name, category: r.catSlug, price: r.price, compareAt: r.compareAt, bestSeller: r.bestSeller, variants };
+      if (sized) { data.price = old.price; data.compareAt = old.compareAt; }
       if (r.description) data.description = r.description;
       if (old) { Object.assign(old, data); if (imgs.length) old.images = imgs; updated++; }
       else {
@@ -1220,6 +1289,14 @@ Sample refill, refills, 390, 25</textarea></label>
       S().products = S().products.filter((x) => x !== p);
       RL.save(); flashAdmin = `<p class="notice">"${esc(p.name)}" deleted.</p>`; RL.render();
     },
+    'vrow-add'(el) {
+      const box = document.getElementById('vrows'); if (!box) return;
+      const last = box.lastElementChild; const g = (k) => (last ? last.querySelector(`[data-f="${k}"]`).value : '');
+      const f = el.closest('form'); const first = !last;
+      box.insertAdjacentHTML('beforeend', vRow({ size: el.dataset.size, color: g('color'), price: first ? f.elements.price.value : '', compareAt: first ? f.elements.compareAt.value : '', stock: first && f.elements.stock.value ? f.elements.stock.value : null }));
+      const r = box.lastElementChild; r.querySelector(`[data-f="${!el.dataset.size ? 'size' : 'price'}"]`).focus();
+    },
+    'vrow-del'(el) { el.closest('.vrow').remove(); },
     'draft-remove'(el) { draft.images.splice(+el.dataset.i, 1); drawDraft(); },
     'draft-first'(el) { const [x] = draft.images.splice(+el.dataset.i, 1); draft.images.unshift(x); drawDraft(); },
     'zone-add'() { ST().zones.push({ zone: 'New area', fee: 0, eta: '' }); RL.save(); RL.render(); },
@@ -1386,6 +1463,7 @@ Sample refill, refills, 390, 25</textarea></label>
       Promise.all(files.map((f) => resizeImage(f, 900).then((src) => RL.storeImage(src, 'products')).catch((e) => { RL.toast(e && e.message ? e.message : 'A photo could not be added.'); return null; }))).then((list) => { list.filter(Boolean).forEach((src) => draft.images.push(src)); drawDraft(); el.value = ''; });
     },
     'chat-online'(el) { S().site.chatOnline = el.checked; RL.save(); RL.render(); },
+    vmode(el) { el.form.querySelectorAll('.vbox').forEach((b) => { b.hidden = b.dataset.v !== el.value; }); },
     'order-status'(el) { setOrderStatus(el.dataset.id, el.value); RL.render(); },
     price(el) {
       const p = S().products.find((x) => x.id === el.dataset.id);
@@ -1514,17 +1592,19 @@ Sample refill, refills, 390, 25</textarea></label>
       const price = parseInt(fd.get('price'), 10);
       const cmpRaw = parseInt(fd.get('compareAt'), 10);
       if (!name) errs.push('Type a product name.');
-      if (!(price > 0)) errs.push('Type a selling price above 0.');
+      const many = fd.get('vmode') === 'many';
+      if (!many && !(price > 0)) errs.push('Type a selling price above 0.');
       const old = f.dataset.id ? S().products.find((x) => x.id === f.dataset.id) : null;
       const id = old ? old.id : nextProductId();
       const keepId = (label) => { const v = old && old.variants.find((x) => x.label === label); return v ? v.id : `${id}-${slugify(label)}`; };
       const st = parseInt(fd.get('stock'), 10);
-      if (!(st >= 0)) errs.push('Type how many you have in stock (0 or more).');
-      const variants = [{ id: (old && old.variants[0] && old.variants.length === 1) ? old.variants[0].id : keepId('Standard'), label: 'Standard', hex: '#D9C8A9', stock: Math.max(0, st || 0) }];
+      if (!many && !(st >= 0)) errs.push('Type how many you have in stock (0 or more).');
+      const variants = many ? readRows(f, id, old, errs) : [{ id: (old && old.variants[0] && old.variants.length === 1) ? old.variants[0].id : keepId('Standard'), label: 'Standard', hex: '#D9C8A9', stock: Math.max(0, st || 0) }];
       const box = document.getElementById('pform-errors');
       if (errs.length) { if (box) { box.hidden = false; box.innerHTML = errs.map((e) => `<p>${esc(e)}</p>`).join(''); box.focus(); } return; }
+      const low = many ? variants.reduce((a, v) => (v.price < a.price ? v : a)) : null; // the product shows its lowest price
       const data = {
-        name, category: String(fd.get('category')), price, compareAt: cmpRaw > price ? cmpRaw : null,
+        name, category: String(fd.get('category')), price: low ? low.price : price, compareAt: low ? low.compareAt : cmpRaw > price ? cmpRaw : null,
         description: String(fd.get('description') || '').trim(),
         bestSeller: fd.has('bestSeller'), variants, images: draft.images.slice(),
       };
@@ -1642,12 +1722,12 @@ Sample refill, refills, 390, 25</textarea></label>
       if (!v || !(qty > 0)) return;
       if (v.stock < qty) { flashAdmin = `<p class="notice bad">Only ${v.stock} in stock for that option.</p>`; return RL.render(); }
       const p = S().products.find((x) => x.variants.includes(v));
-      const unit = p.price;
+      const unit = RL.vPrice(p, v);
       v.stock -= qty;
       const id = 'RB' + (1000 + S().orders.length + 1);
       S().orders.unshift({
         id, createdAt: today(), channel: 'POS', customer: { name: 'Walk-in customer', phone: '', email: '', zone: '', address: '' },
-        delivery: 'In store', pickupPoint: null, items: [{ productId: p.id, variantId: v.id, name: p.name, label: v.label, qty, unit }],
+        delivery: 'In store', pickupPoint: null, items: [{ productId: p.id, variantId: v.id, name: p.name, label: v.label, size: v.size || '', color: v.color || '', qty, unit }],
         subtotal: unit * qty, discount: 0, shipping: 0, codFee: 0, giftUsed: 0, loyaltyUsed: 0, total: unit * qty,
         payment: 'Cash (POS)', paymentStatus: 'Paid', status: 'Delivered', timeline: [{ status: 'Placed', at: today() }, { status: 'Delivered', at: today() }], poNumber: null,
       });

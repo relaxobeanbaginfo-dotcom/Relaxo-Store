@@ -135,7 +135,7 @@
     const one = (x) => (x ? { content_ids: [x.id], content_name: x.name, content_type: 'product', value: x.price, currency: 'BDT' } : {});
     try {
       if (name === 'view_item') window.fbq('track', 'ViewContent', one(p));
-      else if (name === 'add_to_cart') window.fbq('track', 'AddToCart', Object.assign(one(p), p ? { value: p.price * (prm.qty || 1) } : {}));
+      else if (name === 'add_to_cart') window.fbq('track', 'AddToCart', Object.assign(one(p), p ? { value: vPrice(p, variantOf(p, prm.variantId)) * (prm.qty || 1) } : {}));
       else if (name === 'begin_checkout') window.fbq('track', 'InitiateCheckout', { num_items: prm.items || 1, value: prm.value || 0, currency: 'BDT' });
       else if (name === 'search') window.fbq('track', 'Search', { search_string: prm.q || '' });
       else if (name === 'purchase') window.fbq('track', 'Purchase', { value: prm.value || 0, currency: 'BDT', content_ids: prm.ids || [], content_type: 'product', num_items: prm.n || 1 }, { eventID: prm.orderId });
@@ -214,29 +214,138 @@
   const ST = () => state.settings;
   const FT = () => Object.assign({}, FEATURE_DEFAULTS, ST().features || {});
   const isBusiness = () => !!(ST().wholesale.on && state.account.business && !state.account.pending);
-  const unitPrice = (p, qty) => (isBusiness() && qty >= ST().wholesale.minQty ? Math.round(p.price * (1 - ST().wholesale.pct / 100)) : p.price);
+  /* An option (size, colour) can carry its own price; without one it uses the product's price. */
+  const vPrice = (p, v) => (v && Number(v.price) > 0 ? Number(v.price) : p.price);
+  const vWas = (p, v) => { const c = Number(v && Number(v.price) > 0 ? v.compareAt : p.compareAt) || 0; return c > vPrice(p, v) ? c : 0; };
+  const priceSpan = (p) => { const a = p.variants.map((v) => vPrice(p, v)); return { min: Math.min(...a), max: Math.max(...a) }; };
+  const vName = (v) => (v && v.label && v.label !== 'Standard' ? v.label : '');
+  const unitPrice = (p, qty, v) => { const b = vPrice(p, v); return isBusiness() && qty >= ST().wholesale.minQty ? Math.round(b * (1 - ST().wholesale.pct / 100)) : b; };
   const MANUAL = { bkash: 'bKash', nagad: 'Nagad', rocket: 'Rocket' };
   const payOptions = () => [['cod', 'Cash on delivery'], ...Object.keys(MANUAL).map((k) => [k, MANUAL[k]])].filter(([k]) => ST().pay[k] && ST().pay[k].on && (k === 'cod' || ST().pay[k].number));
   const reviewsFor = (pid) => state.reviews.filter((r) => r.productId === pid && r.status === 'approved');
   const starText = (r) => '★'.repeat(r) + '☆'.repeat(5 - r);
 
-  function addToCart(pid, vid, qty) {
+  function addToCart(pid, vid, qty, from) {
     const p = productById(pid);
-    if (!p) return;
+    if (!p) return false;
     const v = variantOf(p, vid);
-    if (v.stock <= 0) return toast('That option is out of stock.');
+    if (v.stock <= 0) { toast('That option is out of stock.'); return false; }
     const line = state.cart.find((l) => l.key === v.id);
     const want = (line ? line.qty : 0) + qty;
-    if (want > v.stock) return toast(`Only ${v.stock} left in stock.`);
+    if (want > v.stock) { toast(`Only ${v.stock} left in stock.`); return false; }
     if (line) line.qty = want; else state.cart.push({ key: v.id, productId: p.id, variantId: v.id, qty });
     track('add_to_cart', { productId: p.id, variantId: v.id, qty });
     save();
-    toast(`${p.name} added to cart`);
-    render();
+    flyToCart(p, from);
+    cartPop(p, v, qty);
+    drawCartCount();
+    return true;
+  }
+  /* Update the cart numbers in place, so the page never jumps or loses what was picked. */
+  function drawCartCount() {
+    const n = state.cart.reduce((a, l) => a + l.qty, 0);
+    document.querySelectorAll('.tools .bag b, .bottom-nav a[href="#/cart"] b').forEach((el) => { el.textContent = n; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); });
+    const t = document.querySelector('.mini-cart .mc-top span'); if (t) t.textContent = `${n} item${n === 1 ? '' : 's'}`;
+    const m = document.querySelector('.mini-cart .mc-total'); if (m) m.textContent = money(cartSubtotal());
+    const mc = document.querySelector('.mini-cart'); if (mc) mc.setAttribute('aria-label', `Cart: ${n} item${n === 1 ? '' : 's'}, ${money(cartSubtotal())}`);
+  }
+  const calm = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function flyToCart(p, from) {
+    if (calm() || !from || !from.width || !document.body.animate) return;
+    const goal = [...document.querySelectorAll('.bottom-nav a[href="#/cart"] svg, .tools .bag svg')].map((el) => el.getBoundingClientRect()).find((r) => r.width && r.top >= 0 && r.bottom <= window.innerHeight);
+    if (!goal) return;
+    const d = document.createElement('div');
+    d.className = 'fly'; d.setAttribute('aria-hidden', 'true'); d.innerHTML = productPic(p);
+    const x = from.left + from.width / 2 - 28, y = from.top + from.height / 2 - 28;
+    d.style.left = x + 'px'; d.style.top = y + 'px';
+    document.body.appendChild(d);
+    const dx = goal.left + goal.width / 2 - 28 - x, dy = goal.top + goal.height / 2 - 28 - y;
+    d.animate([{ transform: 'scale(.6)', opacity: 0 }, { transform: 'translateY(-26px) scale(1)', opacity: 1, offset: 0.25 }, { transform: `translate(${dx}px, ${dy}px) scale(.25)`, opacity: 0.5 }], { duration: 750, easing: 'cubic-bezier(.5,0,.3,1)' }).onfinish = () => d.remove();
+  }
+  /* "Added to cart" card: springs in from the top, away from the buttons, and leaves by itself. */
+  function cartPop(p, v, qty) {
+    let el = document.getElementById('cart-pop');
+    if (!el) { el = document.createElement('div'); el.id = 'cart-pop'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    const unit = unitPrice(p, qty, v);
+    el.innerHTML = `<div class="cpop"><span class="cpop-pic">${productPic(p, v.hex)}</span>
+      <div class="cpop-txt"><strong><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M7 12.5l3.4 3.4L17 9"/></svg>Added to cart</strong><span>${esc(p.name)}</span><small>${vName(v) ? esc(vName(v)) + ' · ' : ''}${qty > 1 ? qty + ' × ' : ''}${money(unit)}</small></div>
+      <a class="cpop-go" href="#/cart">View cart</a><i class="cpop-bar"></i></div>`;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(cartPop.t);
+    cartPop.t = setTimeout(() => el.classList.remove('show'), 3200);
+  }
+
+  /* ---------- size and colour picker: used by the product page and the "Select options" sheet ---------- */
+  const SEL = { page: null, sheet: null }; // { pid, vid, qty }
+  const uniq = (a) => [...new Set(a)];
+  function optGroups(p, v, ctx) {
+    const vs = p.variants;
+    const sized = vs.some((x) => x.size), coloured = vs.some((x) => x.color);
+    if (!sized && !coloured && vs.length < 2) return '';
+    const sp = priceSpan(p); const varied = sp.max > sp.min;
+    const pill = (x, on, text, extra) => `<button type="button" class="opt${on ? ' on' : ''}" aria-pressed="${on}" data-action="opt-pick" data-ctx="${ctx}" data-vid="${esc(x.id)}" ${x.stock > 0 ? '' : 'disabled'}>${extra || ''}<span>${esc(text)}</span>${extra === undefined && varied ? `<small>${money(vPrice(p, x))}</small>` : ''}${x.stock > 0 ? '' : '<small>Sold out</small>'}</button>`;
+    const group = (label, cur, html) => `<div class="optg" role="group" aria-label="${label}"><p class="optg-h">${label}${cur ? `: <b>${esc(cur)}</b>` : ''}</p><div class="opts-row">${html}</div></div>`;
+    if (!sized && !coloured) return group('Option', vName(v), vs.map((x) => pill(x, x === v, x.label)).join(''));
+    const best = (list, same) => list.find((x) => x.stock > 0 && same(x)) || list.find((x) => x.stock > 0) || list[0];
+    let html = '';
+    if (sized) html += group('Size', v.size || 'Regular', uniq(vs.map((x) => x.size || '')).map((z) => { const x = best(vs.filter((y) => (y.size || '') === z), (y) => (y.color || '') === (v.color || '')); return pill(x, (v.size || '') === z, z || 'Regular'); }).join(''));
+    if (coloured) { const here = vs.filter((y) => (y.size || '') === (v.size || '')); html += group('Colour', v.color, here.map((x) => pill(x, x === v, x.color || 'Standard', `<i style="background:${esc(x.hex || '#D9C8A9')}"></i>`)).join('')); }
+    return html;
+  }
+  function optBody(ctx) {
+    const q = SEL[ctx]; const p = productById(q.pid); const v = variantOf(p, q.vid);
+    const price = vPrice(p, v), was = vWas(p, v), out = v.stock <= 0;
+    return `<p class="price">${money(price)}${was ? ` <s>${money(was)}</s> <span class="save">Save ${money(was - price)}</span>` : ''}</p>
+      <p class="stock-line ${out ? 'out' : v.stock <= 5 ? 'low' : 'ok'}">${out ? 'Out of stock' : v.stock <= 5 ? `Only ${v.stock} left` : 'In stock'}${ST().freeAll ? ' · Free delivery all over Bangladesh' : ''}</p>
+      ${optGroups(p, v, ctx)}
+      <div class="buy">
+        <div class="stepper" role="group" aria-label="Quantity">
+          <button type="button" data-action="opt-step" data-ctx="${ctx}" data-d="-1" aria-label="One less">−</button>
+          <input type="number" min="1" max="${Math.max(1, Math.min(99, v.stock))}" value="${q.qty}" inputmode="numeric" aria-label="Quantity" data-optqty="${ctx}">
+          <button type="button" data-action="opt-step" data-ctx="${ctx}" data-d="1" aria-label="One more">+</button>
+        </div>
+        <button type="button" class="btn add-btn" data-action="opt-add" data-ctx="${ctx}" ${out ? 'disabled' : ''}>${out ? 'Out of stock' : 'Add to cart'}</button>
+        <button type="button" class="btn buy-now" data-action="opt-buy" data-ctx="${ctx}" ${out ? 'disabled' : ''}>Buy now</button>
+      </div>`;
+  }
+  function optDraw(ctx) { const el = document.querySelector(`[data-optbox="${ctx}"]`); if (el && SEL[ctx]) el.innerHTML = optBody(ctx); }
+  const optQty = (ctx) => { const q = SEL[ctx]; const v = variantOf(productById(q.pid), q.vid); q.qty = Math.max(1, Math.min(99, Math.max(1, v.stock), parseInt(q.qty, 10) || 1)); return q.qty; };
+  let sheetBack = null;
+  function openSheet(pid, opener) {
+    const p = productById(pid); if (!p) return;
+    closeSheet(true);
+    SEL.sheet = { pid, vid: buyVariant(p).id, qty: 1 }; sheetBack = opener || null;
+    const el = document.createElement('div');
+    el.id = 'optsheet'; el.className = 'osheet';
+    el.innerHTML = `<div class="osheet-bg" data-action="sheet-close"></div>
+      <div class="osheet-card" role="dialog" aria-modal="true" aria-label="Choose options for ${esc(p.name)}" tabindex="-1">
+        <button type="button" class="osheet-x" data-action="sheet-close" aria-label="Close">✕</button>
+        <a class="osheet-pic" href="#/product/${p.slug}" tabindex="-1" aria-hidden="true">${productPic(p)}</a>
+        <div class="osheet-info pdp-info"><h2>${esc(p.name)}</h2><div data-optbox="sheet" class="optbox">${optBody('sheet')}</div>
+        <a class="osheet-more" href="#/product/${p.slug}">See full details</a></div>
+      </div>`;
+    document.body.appendChild(el); document.body.classList.add('has-sheet');
+    requestAnimationFrame(() => el.classList.add('show'));
+    el.querySelector('.osheet-card').focus({ preventScroll: true });
+  }
+  function closeSheet(now) {
+    const el = document.getElementById('optsheet'); document.body.classList.remove('has-sheet');
+    if (!el) return;
+    el.removeAttribute('id'); el.classList.remove('show');
+    if (now) el.remove(); else { setTimeout(() => el.remove(), 280); if (sheetBack && sheetBack.isConnected) sheetBack.focus({ preventScroll: true }); }
+    sheetBack = null;
+  }
+  function goBuy(pid, vid, qty) {
+    const p = productById(pid); const v = p && variantOf(p, vid);
+    if (!v || v.stock <= 0) return toast('That option is out of stock.');
+    if (qty > v.stock) return toast(`Only ${v.stock} left in stock.`);
+    state.buyNow = { key: v.id, productId: p.id, variantId: v.id, qty };
+    save(); closeSheet(true);
+    location.hash = '#/checkout';
   }
 
   function cartSubtotal() {
-    return state.cart.reduce((a, l) => { const p = productById(l.productId); return a + (p ? unitPrice(p, l.qty) * l.qty : 0); }, 0);
+    return state.cart.reduce((a, l) => { const p = productById(l.productId); return a + (p ? unitPrice(p, l.qty, variantOf(p, l.variantId)) * l.qty : 0); }, 0);
   }
   function cartLines() {
     if (onLanding()) return landingLines();
@@ -245,7 +354,7 @@
       const p = productById(l.productId);
       if (!p) return null;
       const v = variantOf(p, l.variantId);
-      const unit = unitPrice(p, l.qty);
+      const unit = unitPrice(p, l.qty, v);
       return { l, p, v, unit, total: unit * l.qty };
     }).filter(Boolean);
   }
@@ -256,22 +365,23 @@
   const landingBySlug = (slug) => (state.landings || []).find((l) => l.slug === slug);
   const onLanding = () => !!(lpc && /^#\/l\//.test(location.hash || ''));
   const lpOffersOk = () => !BE || serverV >= 6;
-  function lpUnit(L, p, isMain) {
-    if (!lpOffersOk()) return p.price;
+  function lpUnit(L, p, isMain, v) {
+    const base = vPrice(p, v);
+    if (!lpOffersOk()) return base;
     const a = isMain ? null : (L.addons || []).find((x) => x.productId === p.id);
     const o = Number(isMain ? L.offerPrice : a && a.price) || 0;
-    return o > 0 && o < p.price ? Math.round(o) : p.price;
+    return o > 0 && o < p.price ? Math.max(Math.round(o), base - (p.price - Math.round(o))) : base; // the same amount off on every size
   }
   function landingLines() {
     const L = landingBySlug(lpc.slug); const p = L && productById(L.productId);
     if (!p) return [];
     const v = variantOf(p, lpc.vid);
-    const u = lpUnit(L, p, true);
+    const u = lpUnit(L, p, true, v);
     const out = [{ l: { key: v.id, productId: p.id, variantId: v.id, qty: lpc.qty }, p, v, unit: u, total: u * lpc.qty }];
     (lpc.addons || []).forEach((pid) => {
       const q = productById(pid); const qv = q && buyVariant(q);
       if (!qv || qv.stock <= 0 || q.id === p.id) return;
-      const uu = lpUnit(L, q, false);
+      const uu = lpUnit(L, q, false, qv);
       out.push({ l: { key: qv.id, productId: q.id, variantId: qv.id, qty: 1 }, p: q, v: qv, unit: uu, total: uu, addon: true });
     });
     return out;
@@ -377,6 +487,24 @@
     const nx = document.querySelector('.pay-next'); if (nx) nx.hidden = !MANUAL[o.payment];
   }
 
+  function fieldError(f, k, msg) {
+    const el = f.elements[k]; const box = el && el.closest && el.closest('label, .geo-find'); if (!box) return;
+    box.classList.add('bad'); el.setAttribute('aria-invalid', 'true');
+    const id = 'err-' + k; const m = document.createElement('small'); m.className = 'ferr'; m.id = id; m.textContent = msg;
+    el.setAttribute('aria-describedby', id); box.appendChild(m);
+  }
+  function clearFieldErrors(f, only) {
+    (only ? [only] : [...f.querySelectorAll('.bad')]).forEach((b) => { b.classList.remove('bad'); b.querySelectorAll('.ferr').forEach((x) => x.remove()); b.querySelectorAll('[aria-invalid]').forEach((x) => { x.removeAttribute('aria-invalid'); x.removeAttribute('aria-describedby'); }); });
+  }
+  function goToField(el) {
+    if (!el) return;
+    const box = el.closest('label, .geo-find') || el;
+    el.focus({ preventScroll: true });
+    const y = box.getBoundingClientRect().top + window.scrollY - Math.max(110, window.innerHeight * 0.22);
+    window.scrollTo({ top: Math.max(0, y), behavior: calm() ? 'auto' : 'smooth' });
+    box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake');
+  }
+  const orderItem = (x) => { const it = { productId: x.p.id, variantId: x.v.id, name: x.p.name, label: x.v.label, qty: x.l.qty, unit: x.unit }; if (x.v.size) it.size = x.v.size; if (x.v.color) it.color = x.v.color; const im = (x.p.images || [])[0]; if (im && /^https:/.test(im)) it.image = im; return it; };
   function placeOrder(f, pay) {
     const fd = new FormData(f);
     const o = readCheckoutOpts(f);
@@ -388,20 +516,21 @@
     const address = String(fd.get('address') || '').trim();
     const po = String(fd.get('po') || '').trim();
     const errs = [];
-    if (!name) errs.push(f.dataset.quick === '1' ? lpT().errName : 'Enter your name.');
-    if (!/^(\+?880|0)1[3-9]\d{8}$/.test(phone)) errs.push(f.dataset.quick === '1' ? lpT().errPhone : 'Enter a valid Bangladeshi mobile number, for example 01XXXXXXXXX.');
+    const bad = []; // [field name, message]: shown beside the field itself
+    if (!name) bad.push(['name', f.dataset.quick === '1' ? lpT().errName : 'Enter your name.']);
+    if (!/^(\+?880|0)1[3-9]\d{8}$/.test(phone)) bad.push(['phone', f.dataset.quick === '1' ? lpT().errPhone : phone ? 'This number is not valid. Use 11 digits, for example 01XXXXXXXXX.' : 'Enter your mobile number.']);
     const division = String(fd.get('division') || ''), district = String(fd.get('district') || ''), upazila = String(fd.get('upazila') || '');
     const quick = f.dataset.quick === '1';
     const note = String(fd.get('note') || '').trim().slice(0, 300);
     if (o.delivery === 'delivery' && window.BD_GEO && !quick) {
-      if (!division) errs.push('Choose your division.');
-      else if (!district) errs.push('Choose your district.');
-      else if (!upazila) errs.push('Choose your upazila or thana.');
+      if (!division) bad.push([f.elements.geoq ? 'geoq' : 'division', 'Search and choose your area, or pick it from the lists below.']);
+      else if (!district) bad.push(['district', 'Choose your district.']);
+      else if (!upazila) bad.push(['upazila', 'Choose your upazila or thana.']);
     }
-    if (o.delivery === 'delivery' && !address) errs.push(quick ? lpT().errAddr : 'Type your exact delivery address: house, road, village or area.');
-    if (quick && address && address.length < 8) errs.push(lpT().errAddr);
+    if (o.delivery === 'delivery' && !address) bad.push(['address', quick ? lpT().errAddr : 'Type your exact address: house, road, village or area.']);
+    if (quick && address && address.length < 8) bad.push(['address', lpT().errAddr]);
     if (o.payment === 'po' && !isBusiness()) errs.push('Purchase orders are for approved business accounts.');
-    if (o.payment === 'po' && !po) errs.push('Enter your PO number.');
+    if (o.payment === 'po' && !po) bad.push(['po', 'Enter your PO number.']);
     let manual = null;
     if (MANUAL[o.payment] && pay) {
       if (state.orders.some((x) => x.manualPay && x.manualPay.trxId === pay.trxId && x.manualPay.status !== 'rejected')) return paySheetError('That transaction ID is already used on another order. Check the ID, or contact us.');
@@ -409,8 +538,16 @@
     }
     lines.forEach((x) => { if (x.v.stock < x.l.qty) errs.push(`${x.p.name} (${x.v.label}) has only ${x.v.stock} left.`); });
     const t = computeTotals(o);
-    t.messages.filter((m) => !m.ok).forEach((m) => errs.push(m.text));
+    t.messages.filter((m) => !m.ok).forEach((m) => { const k = /gift card/i.test(m.text) ? 'gift' : /coupon/i.test(m.text) ? 'coupon' : ''; if (k && f.elements[k]) bad.push([k, m.text]); else errs.push(m.text); });
     const box = $('#form-errors');
+    clearFieldErrors(f);
+    if (box) box.innerHTML = '';
+    if (bad.length) {
+      if (pay) closePaySheet();
+      bad.forEach(([k, m]) => fieldError(f, k, m));
+      goToField(f.elements[bad[0][0]]);
+      return;
+    }
     if (errs.length) {
       if (pay) { closePaySheet(); }
       if (box) { box.innerHTML = errs.map((e) => `<p>${esc(e)}</p>`).join(''); box.focus(); }
@@ -436,7 +573,7 @@
       customer: Object.assign({ name, phone, email, zone: o.zone, address: o.delivery === 'delivery' ? fullAddress : '' }, geo),
       delivery: o.delivery === 'delivery' ? 'Delivery' : 'Store pickup',
       pickupPoint: o.delivery === 'pickup' ? (fd.get('pickup') || '') : null,
-      items: lines.map((x) => ({ productId: x.p.id, variantId: x.v.id, name: x.p.name, label: x.v.label, qty: x.l.qty, unit: x.unit })),
+      items: lines.map(orderItem),
       subtotal: t.subtotal, discount: t.discount, shipping: t.shipping, codFee: t.codFee, giftUsed: t.giftUsed,
       loyaltyUsed: t.loyaltyUsed, total: t.total, payment: PAY[o.payment] || o.payment, paymentStatus: payStatus,
       status: 'Placed', timeline: [{ status: 'Placed', at: today() }], poNumber: o.payment === 'po' ? po : null,
@@ -468,7 +605,7 @@
       customer: Object.assign({ name, phone, email, zone: o.zone, address: o.delivery === 'delivery' ? address : '' }, geo || {}),
       delivery: o.delivery === 'delivery' ? 'Delivery' : 'Store pickup',
       pickupPoint: o.delivery === 'pickup' ? (new FormData(f).get('pickup') || '') : null,
-      items: lines.map((x) => ({ productId: x.p.id, variantId: x.v.id, name: x.p.name, label: x.v.label, qty: x.l.qty, unit: x.unit })),
+      items: lines.map(orderItem),
       payment: PAY[o.payment] || o.payment,
       couponCode: t.coupon ? t.coupon.code : '',
       giftCode: t.gc ? t.gc.code : '',
@@ -658,7 +795,7 @@
     return `<header class="head">
       <div class="head-row">
         <button class="icon-btn menu-btn" type="button" data-action="menu" aria-expanded="false" aria-controls="menu"><span class="bars" aria-hidden="true"></span><span>Menu</span></button>
-        <a class="brand" href="#/" aria-label="Relaxo Bean Bag home"><img src="logo-wide.jpg" alt="Relaxo Bean Bag" width="480" height="377"></a>
+        <a class="brand" href="#/" aria-label="Relaxo Bean Bag home"><img src="logo-wide.png" alt="Relaxo Bean Bag" width="480" height="374"></a>
         <form class="search" data-form="header-search" role="search">
           <label class="sr" for="q-head">Search products</label>
           <input id="q-head" name="q" type="search" placeholder="Search for products">
@@ -725,7 +862,7 @@
     return `<div class="ft">
       <div class="ft-main">
         <div class="ft-brand">
-          <img src="logo-footer.png" alt="${name}" class="ft-logo" width="461" height="358" loading="lazy">
+          <img src="logo-wide.png" alt="${name}" class="ft-logo" width="480" height="374" loading="lazy">
           <p>${esc(st.about)}</p>
           <div class="ft-social">
             ${wa ? `<a href="https://wa.me/${esc(wa)}" rel="noopener" target="_blank" aria-label="WhatsApp" title="WhatsApp">${fi.wa}</a>` : ''}
@@ -766,9 +903,9 @@
   function card(p) {
     const stock = stockOf(p);
     const out = stock <= 0;
-    const pick = buyVariant(p);
     const wish = state.wishlist.includes(p.id);
-    const off = p.compareAt ? Math.round((1 - p.price / p.compareAt) * 100) : 0;
+    const sp = priceSpan(p); const was = vWas(p, p.variants.find((v) => vPrice(p, v) === sp.min));
+    const off = was ? Math.round((1 - sp.min / was) * 100) : 0;
     return `<article class="card">
       <a class="card-img" href="#/product/${p.slug}" aria-label="${esc(p.name)}">
         ${productPic(p)}
@@ -776,9 +913,9 @@
       </a>
       <button class="heart" data-action="wish" data-pid="${p.id}" aria-pressed="${wish}" aria-label="${wish ? 'Remove from saved' : 'Save'}">${wish ? ICON.heartFull : ICON.heart}</button>
       <h3><a href="#/product/${p.slug}">${esc(p.name)}</a></h3>
-      <p class="price">${p.compareAt ? `<s>${money(p.compareAt)}</s> ` : ''}<span>${money(p.price)}</span></p>
+      <p class="price">${sp.max > sp.min ? '<small>From</small> ' : ''}${was ? `<s>${money(was)}</s> ` : ''}<span>${money(sp.min)}</span></p>
       ${out ? `<a class="btn cta ghost" href="#/product/${p.slug}">Read more</a>`
-        : `<button class="btn cta" data-action="add" data-pid="${p.id}" data-vid="${pick.id}">Add to cart</button>`}
+        : `<button class="btn cta" data-action="options" data-pid="${p.id}" aria-haspopup="dialog">Select options</button>`}
     </article>`;
   }
 
@@ -787,7 +924,7 @@
       <a class="thumb" href="#/product/${p.slug}" aria-label="${esc(p.name)}">${artFor(p)}</a>
       <div><h3><a href="#/product/${p.slug}">${esc(p.name)}</a></h3><p class="meta">${esc(catName(p.category))}</p></div>
       <p class="price">${money(p.price)}${p.compareAt ? `<s>${money(p.compareAt)}</s>` : ''}</p>
-      <div class="go"><button class="btn small" data-action="add" data-pid="${p.id}" data-vid="${buyVariant(p).id}" ${stockOf(p) <= 0 ? 'disabled' : ''}>Add</button></div>
+      <div class="go"><button class="btn small" data-action="options" data-pid="${p.id}" ${stockOf(p) <= 0 ? 'disabled' : ''}>Select</button></div>
     </div>`;
 
   const SLIDE_COLORS = { classic: ['#2C3E6B', '#F2A93B', '#3E6B5C'], gaming: ['#3A3D45', '#1D2B4F', '#B5462F'], lounge: ['#1D2B4F', '#E7DCC6', '#3E6B5C'], reading: ['#3E6B5C', '#E7DCC6', '#7A4E3A'], kids: ['#E0A030', '#3E6B5C', '#B5462F'], office: ['#6B7A8F', '#1D2B4F', '#E7DCC6'] };
@@ -918,8 +1055,8 @@
     const page = Math.max(1, parseInt(params.page || '1', 10) || 1);
     const ql = q.toLowerCase();
     let list = state.products.filter((p) => (!cat || p.category === cat) && (!tag || p.tags.includes(tag)) && (!ql || (p.name + ' ' + p.tags.join(' ') + ' ' + p.category).toLowerCase().includes(ql)));
-    if (sort === 'price-asc') list = list.slice().sort((a, b) => a.price - b.price);
-    if (sort === 'price-desc') list = list.slice().sort((a, b) => b.price - a.price);
+    if (sort === 'price-asc') list = list.slice().sort((a, b) => priceSpan(a).min - priceSpan(b).min);
+    if (sort === 'price-desc') list = list.slice().sort((a, b) => priceSpan(b).min - priceSpan(a).min);
     if (sort === 'rating') list = list.slice().sort((a, b) => b.rating - a.rating);
     const per = 24;
     const pages = Math.max(1, Math.ceil(list.length / per));
@@ -929,16 +1066,21 @@
     const roomLabel = tag ? (ROOMS.find((r) => r.tag === tag) || {}).label : '';
     const title = roomLabel || (cat ? catName(cat) : q ? 'Search results' : 'All products');
     setMeta(`${title} | Relaxo`, 'Browse bean bags, covers, refills and bundles.');
-    return `<div class="title-band"><h1>${esc(title)}</h1></div>
-    ${crumbs([['#/', 'Home'], [null, title]])}
-    <div class="page-head"><div><p class="sub">${list.length} item${list.length === 1 ? '' : 's'}${q ? ` for “${esc(q)}”` : ''}</p></div></div>
-    <form class="toolbar" data-form="shop-filter">
-      ${tag ? `<input type="hidden" name="tag" value="${esc(tag)}">` : ''}
-      <label>Search <input name="q" type="search" value="${esc(q)}" placeholder="Search products"></label>
-      <label>Category <select name="cat"><option value="">All</option>${state.categories.map((c) => `<option value="${c.slug}" ${c.slug === cat ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-      <label>Sort <select name="sort">${[['best', 'Recommended'], ['price-asc', 'Price: low to high'], ['price-desc', 'Price: high to low'], ['rating', 'Top rated']].map(([v, t]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-      <button class="btn small">Apply</button>
-    </form>
+    const catLink = (slug) => '#/shop' + (slug || sort !== 'best' ? '?' + qs({ cat: slug, sort: sort === 'best' ? '' : sort }) : '');
+    const SORTS = [['best', 'Recommended'], ['price-asc', 'Price: low to high'], ['price-desc', 'Price: high to low'], ['rating', 'Top rated']];
+    return `${crumbs([['#/', 'Home'], [null, title]])}
+    <section class="shop-top">
+      <form class="shop-bar${q ? ' open' : ''}" data-form="shop-filter" data-q="${esc(q)}" role="search">
+        ${tag ? `<input type="hidden" name="tag" value="${esc(tag)}">` : ''}${cat ? `<input type="hidden" name="cat" value="${esc(cat)}">` : ''}
+        <h1>${esc(title)}</h1>
+        <label class="shop-sort"><span class="sr">Sort products</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14M7 19l-3-3M7 19l3-3M13 7h7M13 12h5M13 17h3"/></svg><select name="sort" data-autosort>${SORTS.map(([v, t]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <span class="shop-find"><label class="sr" for="q-shop">Search products</label><input id="q-shop" name="q" type="search" value="${esc(q)}" placeholder="Search bean bags" enterkeyhint="search"><button type="button" data-action="shop-search" aria-label="Search products" aria-expanded="${q ? 'true' : 'false'}">${ICON.search}</button></span>
+      </form>
+      <nav class="shop-cats" aria-label="Categories">
+        <a href="${catLink('')}" ${!cat && !tag ? 'class="on" aria-current="page"' : ''}><span class="sc-pic sc-all"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8"/></svg></span><b>All</b></a>
+        ${state.categories.map((c) => `<a href="${catLink(c.slug)}" ${c.slug === cat ? 'class="on" aria-current="page"' : ''}><span class="sc-pic">${catPic(c, 'classic', '#1D2B4F')}</span><b>${esc(c.name)}</b></a>`).join('')}
+      </nav>
+    </section>
     ${items.length ? grid(items) : !state.products.length ? '<p class="empty">New products are coming soon. Use Live chat to ask about anything.</p>' : `<p class="empty">No products match${q ? ` “${esc(q)}”` : ''}. Try another word or <a href="#/shop">browse all products</a>.</p>`}
     ${pages > 1 ? `<nav class="pager" aria-label="Pages">${cur > 1 ? `<a href="${link({ page: cur - 1 })}">Previous</a>` : ''}<span>Page ${cur} of ${pages}</span>${cur < pages ? `<a href="${link({ page: cur + 1 })}">Next</a>` : ''}</nav>` : ''}`;
   }
@@ -946,6 +1088,7 @@
   function productPage(m) {
     const p = productBySlug(decodeURIComponent(m[1]));
     if (!p) return notFound('This product is no longer available.');
+    if (!SEL.page || SEL.page.pid !== p.id) SEL.page = { pid: p.id, vid: buyVariant(p).id, qty: 1 };
     track('view_item', { productId: p.id });
     setMeta(`${p.name} | Relaxo`, p.description);
     const reviews = reviewsFor(p.id);
@@ -960,20 +1103,10 @@
       <div class="pdp-media"><div class="pdp-img">${productPic(p)}</div>${p.images && p.images.length > 1 ? `<div class="thumbs">${p.images.map((src, k) => `<button type="button" data-action="pdp-photo" data-src="${esc(src)}" aria-label="Photo ${k + 1}">${photo(src, p.name + ' photo ' + (k + 1))}</button>`).join('')}</div>` : ''}</div>
       <div class="pdp-info">
         <h1>${esc(p.name)}</h1>
-        <p class="price">${money(p.price)}${p.compareAt ? ` <s>${money(p.compareAt)}</s> <span class="save">Save ${money(p.compareAt - p.price)}</span>` : ''}</p>
         ${reviews.length ? `<p class="muted small">★ ${(reviews.reduce((a, r) => a + r.rating, 0) / reviews.length).toFixed(1)} · ${reviews.length} review${reviews.length === 1 ? '' : 's'}</p>` : ''}
-        <p class="stock-line ${stock > 0 ? (stock <= 5 ? 'low' : 'ok') : 'out'}">${stock > 0 ? (stock <= 5 ? `Only ${stock} left` : 'In stock') : 'Out of stock'}${ST().freeAll ? ' · Free delivery all over Bangladesh' : ''}</p>
+        <div class="optbox" data-optbox="page">${optBody('page')}</div>
         ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ''}
         ${bundleParts.length ? `<p class="small"><strong>Includes:</strong></p><ul class="plain">${bundleParts.map((x) => `<li><a href="#/product/${x.slug}">${esc(x.name)}</a></li>`).join('')}</ul>` : ''}
-        <div class="buy">
-          <div class="stepper" role="group" aria-label="Quantity">
-            <button type="button" data-action="step" data-d="-1" aria-label="One less">−</button>
-            <input id="qty" type="number" min="1" max="${Math.max(1, Math.min(99, stock))}" value="1" inputmode="numeric" aria-label="Quantity">
-            <button type="button" data-action="step" data-d="1" aria-label="One more">+</button>
-          </div>
-          <button class="btn add-btn" data-action="add" data-pid="${p.id}" data-vid="${buyVariant(p).id}" ${stock > 0 ? '' : 'disabled'}>${stock > 0 ? 'Add to cart' : 'Out of stock'}</button>
-          <button class="btn buy-now" data-action="buyNow" data-pid="${p.id}" data-vid="${buyVariant(p).id}" ${stock > 0 ? '' : 'disabled'}>Buy now</button>
-        </div>
         ${payBadges() ? `<div class="pdp-pay"><span>Pay with</span>${payBadges()}</div>` : ''}
         ${isBusiness() ? `<p class="small muted">Business pricing: ${ST().wholesale.pct}% off from ${ST().wholesale.minQty} units.</p>` : ''}
         <div class="row-actions">
@@ -988,7 +1121,7 @@
       <h3>Write a review</h3>
       <form class="stack" data-form="review" data-pid="${p.id}">
         <label>Your name <input name="author" required autocomplete="name"></label>
-        <label>Rating <select name="rating">${[5, 4, 3, 2, 1].map((n) => `<option value="${n}">${n} star${n === 1 ? '' : 's'}</option>`).join('')}</select></label>
+        <fieldset class="rate"><legend>Your rating</legend><div class="rate-row"><div class="rate-stars">${[1, 2, 3, 4, 5].map((n) => `<label><input type="radio" name="rating" value="${n}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"/></svg><span class="sr">${n} star${n === 1 ? '' : 's'}</span></label>`).join('')}</div><output class="rate-say">Tap a star</output></div></fieldset>
         <label>Review <textarea name="text" rows="3" required></textarea></label>
         <button class="btn small">Submit review</button>
         <p class="small muted">Reviews appear after the owner approves them.</p>
@@ -1034,10 +1167,10 @@
               <a class="citem-name" href="#/product/${x.p.slug}">${esc(x.p.name)}</a>
               <button class="citem-del" data-action="remove" data-key="${x.v.id}" aria-label="Remove ${esc(x.p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             </div>
-            <p class="citem-meta">${x.v.label !== 'Standard' ? `<span class="citem-var">${x.v.hex ? `<i style="background:${esc(x.v.hex)}"></i>` : ''}${esc(x.v.label)}</span>` : ''}${x.unit < x.p.price ? '<span class="citem-tag">Business price</span>' : ''}${max <= 5 ? `<span class="citem-low">Only ${max} left</span>` : ''}</p>
+            <p class="citem-meta">${x.v.label !== 'Standard' ? `<span class="citem-var">${x.v.hex ? `<i style="background:${esc(x.v.hex)}"></i>` : ''}${esc(x.v.label)}</span>` : ''}${x.unit < vPrice(x.p, x.v) ? '<span class="citem-tag">Business price</span>' : ''}${max <= 5 ? `<span class="citem-low">Only ${max} left</span>` : ''}</p>
             <div class="citem-bottom">
               <div class="cqty" role="group" aria-label="Quantity"><button data-action="qty" data-key="${x.v.id}" data-d="-1" aria-label="One less">−</button><span>${x.l.qty}</span><button data-action="qty" data-key="${x.v.id}" data-d="1" aria-label="One more" ${x.l.qty >= max ? 'disabled' : ''}>+</button></div>
-              <div class="citem-price"><strong>${money(x.total)}</strong>${x.l.qty > 1 ? `<small>${money(x.unit)} each</small>` : x.p.compareAt ? `<small><s>${money(x.p.compareAt)}</s></small>` : ''}</div>
+              <div class="citem-price"><strong>${money(x.total)}</strong>${x.l.qty > 1 ? `<small>${money(x.unit)} each</small>` : vWas(x.p, x.v) ? `<small><s>${money(vWas(x.p, x.v))}</s></small>` : ''}</div>
             </div>
           </div>
         </li>`; }).join('')}</ul>
@@ -1069,6 +1202,79 @@
     return '<option value="">Choose upazila or thana</option>'
       + (d.city ? `<optgroup label="${esc(dist)} city (thana)">${d.city.map((t) => opt(t, t)).join('')}</optgroup>` : '')
       + `<optgroup label="Upazilas">${d.up.map(([en, bn]) => opt(en, `${en} · ${bn}`)).join('')}</optgroup>`;
+  }
+  /* Area search: type a district, upazila, thana or a well-known area, in English or Bangla. */
+  const GEO_AKA = { // other spellings and names people use
+    Chattogram: 'chittagong ctg', Barishal: 'barisal', Cumilla: 'comilla', Jashore: 'jessore', Bogura: 'bogra', "Cox's Bazar": 'coxsbazar cox bazar', Brahmanbaria: 'b baria', Chapainababganj: 'chapainawabganj nawabganj chapai', Jhenaidah: 'jhenidah', Netrakona: 'netrokona', Moulvibazar: 'maulvibazar', Khagrachhari: 'khagrachari', Lakshmipur: 'laxmipur', Narayanganj: 'narayangonj', Munshiganj: 'bikrampur',
+  };
+  // Neighbourhood -> the Dhaka city thana it belongs to. Only used when that thana is in the list.
+  const GEO_NEAR = { Bashundhara: 'Vatara', Baridhara: 'Gulshan', Nikunja: 'Khilkhet', Farmgate: 'Tejgaon', 'Karwan Bazar': 'Tejgaon', Malibagh: 'Shahjahanpur', Moghbazar: 'Ramna', Shyamoli: 'Mohammadpur', Lalmatia: 'Mohammadpur', Wari: 'Wari', Banasree: 'Rampura', Bashabo: 'Sabujbagh', Mohakhali: 'Banani' };
+  // Bangla names for the city thanas, so people can search in Bangla too.
+  const THANA_BN = { Adabor: 'আদাবর', Badda: 'বাড্ডা', Banani: 'বনানী', Bangshal: 'বংশাল', Bhashantek: 'ভাষানটেক', 'Bimanbandar (Airport)': 'বিমানবন্দর', Cantonment: 'ক্যান্টনমেন্ট', Chawkbazar: 'চকবাজার', Dakshinkhan: 'দক্ষিণখান', 'Darus Salam': 'দারুস সালাম', Demra: 'ডেমরা', Dhanmondi: 'ধানমন্ডি', Gendaria: 'গেন্ডারিয়া', Gulshan: 'গুলশান', Hatirjheel: 'হাতিরঝিল', Hazaribagh: 'হাজারীবাগ', Jatrabari: 'যাত্রাবাড়ী', Kadamtali: 'কদমতলী', Kafrul: 'কাফরুল', Kalabagan: 'কলাবাগান', Kamrangirchar: 'কামরাঙ্গীরচর', Khilgaon: 'খিলগাঁও', Khilkhet: 'খিলক্ষেত', Kotwali: 'কোতোয়ালী', Lalbagh: 'লালবাগ', Mirpur: 'মিরপুর', Mohammadpur: 'মোহাম্মদপুর', Motijheel: 'মতিঝিল', Mugda: 'মুগদা', 'New Market': 'নিউ মার্কেট', Pallabi: 'পল্লবী', Paltan: 'পল্টন', Ramna: 'রমনা', Rampura: 'রামপুরা', Rupnagar: 'রূপনগর', Sabujbagh: 'সবুজবাগ', 'Shah Ali': 'শাহ আলী', Shahbagh: 'শাহবাগ', Shahjahanpur: 'শাহজাহানপুর', 'Sher-e-Bangla Nagar': 'শেরেবাংলা নগর', Shyampur: 'শ্যামপুর', Sutrapur: 'সূত্রাপুর', Tejgaon: 'তেজগাঁও', 'Tejgaon Industrial Area': 'তেজগাঁও শিল্পাঞ্চল', Turag: 'তুরাগ', 'Uttara East': 'উত্তরা পূর্ব', 'Uttara West': 'উত্তরা পশ্চিম', Uttarkhan: 'উত্তরখান', Vatara: 'ভাটারা', Wari: 'ওয়ারী', 'Akbar Shah': 'আকবর শাহ', Bakalia: 'বাকলিয়া', Bandar: 'বন্দর', Bayazid: 'বায়েজিদ', Chandgaon: 'চান্দগাঁও', 'Double Mooring': 'ডবলমুরিং', EPZ: 'ইপিজেড', Halishahar: 'হালিশহর', Karnaphuli: 'কর্ণফুলী', Khulshi: 'খুলশী', Pahartali: 'পাহাড়তলী', Panchlaish: 'পাঁচলাইশ', Patenga: 'পতেঙ্গা', Sadarghat: 'সদরঘাট' };
+  const NEAR_BN = { Bashundhara: 'বসুন্ধরা', Baridhara: 'বারিধারা', Nikunja: 'নিকুঞ্জ', Farmgate: 'ফার্মগেট', 'Karwan Bazar': 'কারওয়ান বাজার', Malibagh: 'মালিবাগ', Moghbazar: 'মগবাজার', Shyamoli: 'শ্যামলী', Lalmatia: 'লালমাটিয়া', Banasree: 'বনশ্রী', Bashabo: 'বাসাবো', Mohakhali: 'মহাখালী' };
+  let geoList = null;
+  const geoFold = (t) => String(t || '').toLowerCase().replace(/[^a-z\u0980-\u09ff]+/g, '').replace(/ph/g, 'f').replace(/([bcdgjkpst])h/g, '$1').replace(/ee|ii|y/g, 'i').replace(/oo|ou|u/g, 'o').replace(/aa/g, 'a').replace(/w|v/g, 'b').replace(/z/g, 'j').replace(/(.)\1+/g, '$1');
+  function geoIndex() {
+    if (geoList) return geoList;
+    geoList = [];
+    Object.keys(GEO()).forEach((div) => Object.keys(GEO()[div].d).forEach((dist) => {
+      const d = GEO()[div].d[dist]; const aka = GEO_AKA[dist] || '';
+      const put = (place, bn, kind, extra) => geoList.push({ div, dist, up: place, bn: bn || '', kind, show: extra || place || dist, dbn: d.bn, keys: [place ? extra || place : dist, bn || (place ? '' : d.bn)].concat(place ? [] : aka.split(' ')).filter(Boolean).map((k) => [String(k).toLowerCase(), geoFold(k)]), far: geoFold(dist + aka) + '|' + d.bn });
+      put('', '', 'District');
+      (d.city || []).forEach((t) => put(t, THANA_BN[t] || '', 'Thana'));
+      d.up.forEach(([en, bn]) => put(en, bn, 'Upazila'));
+      if (dist === 'Dhaka') Object.keys(GEO_NEAR).forEach((k) => { if ((d.city || []).includes(GEO_NEAR[k]) && !(d.city || []).includes(k)) put(GEO_NEAR[k], NEAR_BN[k] || '', 'Area', k); });
+    }));
+    return geoList;
+  }
+  function geoSearch(q) {
+    const raw = String(q || '').trim().toLowerCase(); const words = raw.split(/[\s,]+/).filter(Boolean); const fq = geoFold(raw);
+    if (!fq) return [];
+    const score = (r) => {
+      let best = 0;
+      r.keys.forEach(([k, f]) => { best = Math.max(best, k === raw ? 100 : k.startsWith(raw) ? 90 : f === fq ? 85 : f.startsWith(fq) ? 75 : fq.length > 2 && f.includes(fq) ? 55 : 0); });
+      if (!best && words.length > 1) { // "mirpur dhaka": one word is the place, the rest the district
+        const [a, ...rest] = words.map(geoFold);
+        if (r.keys.some(([, f]) => f.startsWith(a)) && rest.every((w) => r.far.includes(w) || r.keys.some(([, f]) => f.includes(w)))) best = 70;
+      }
+      if (!best && r.up && raw.length > 2 && (r.dist.toLowerCase().startsWith(raw) || r.dbn.startsWith(raw) || r.far.startsWith(fq))) best = 30; // places inside a matching district
+      return best && !r.up ? best + 3 : best;
+    };
+    let hits = geoIndex().map((r) => [score(r), r]).filter((x) => x[0]);
+    if (!hits.length && fq.length > 3) { // small spelling mistakes
+      const near = (a, b) => { let p = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[b.length]; };
+      const lim = fq.length > 7 ? 2 : 1;
+      hits = geoIndex().map((r) => { const d = Math.min(...r.keys.map(([, f]) => Math.min(near(fq, f), near(fq, f.slice(0, fq.length))))); return [d <= lim ? 20 - d : 0, r]; }).filter((x) => x[0]);
+    }
+    return hits.sort((a, b) => b[0] - a[0] || a[1].show.localeCompare(b[1].show)).slice(0, 30).map((x) => x[1]);
+  }
+  const geoFinder = () => (window.BD_GEO ? `<div class="geo-find"><label for="geoq">Find your area</label>
+      <span class="geo-in">${ICON.search}<input id="geoq" name="geoq" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Type area, thana or district" role="combobox" aria-expanded="false" aria-controls="geo-list" aria-autocomplete="list"></span>
+      <ul id="geo-list" class="geo-list" role="listbox" aria-label="Matching areas" hidden></ul></div>` : '');
+  function geoShow(f, q) {
+    const ul = f.querySelector('.geo-list'); const inp = f.elements.geoq; if (!ul) return;
+    const hits = geoSearch(q); const typed = !!String(q || '').trim();
+    ul.hidden = !typed; inp.setAttribute('aria-expanded', String(typed)); inp.removeAttribute('aria-activedescendant');
+    ul.innerHTML = hits.map((r, i) => `<li id="geo-o${i}" role="option" aria-selected="false" data-action="geo-pick" data-v="${esc([r.div, r.dist, r.up].join('|'))}"><b>${esc(r.show)}${r.bn ? ` <i>${esc(r.bn)}</i>` : !r.up ? ` <i>${esc(r.dbn)}</i>` : ''}</b><small>${r.kind === 'District' ? 'Whole district, then choose the upazila' : `${r.kind === 'Area' ? esc(r.up) + ' thana, ' : ''}${esc(r.dist)}, ${esc(r.div)}`}</small></li>`).join('') || (typed ? '<li class="geo-none">No match. Try another spelling, or choose from the lists below.</li>' : '');
+    ul.scrollTop = 0;
+  }
+  function geoPick(f, [div, dist, up]) {
+    const e = f.elements; if (!e.division) return;
+    e.division.value = div;
+    e.district.innerHTML = geoDistricts(div, dist); e.district.disabled = false; e.district.value = dist;
+    e.upazila.innerHTML = geoUpazilas(div, dist, up); e.upazila.disabled = false; e.upazila.value = up || '';
+    ['geoq', 'division', 'district', 'upazila'].forEach((k) => { const b = e[k] && e[k].closest('.bad'); if (b) clearFieldErrors(f, b); });
+    if (e.geoq) { e.geoq.value = up ? `${up}, ${dist}` : dist; geoShow(f, ''); }
+    geoZone(f);
+    if (f.dataset.form === 'checkout') updateSummary(f);
+    const next = up ? e.address : e.upazila; if (next) next.focus({ preventScroll: true });
+  }
+  function geoZone(f) {
+    const z = zoneAuto(f.elements.district.value);
+    const pick = f.querySelector('.zone-pick');
+    if (z && f.elements.zone) f.elements.zone.value = z;
+    if (pick) pick.hidden = zonesMappable();
+    const note = f.querySelector('.zone-note'); if (note) note.innerHTML = zoneNote(f.elements.district.value);
   }
   // Pick the delivery area from the district when the admin's area names allow it (Inside / Outside Dhaka).
   const zonesMappable = () => { const zs = ST().zones; return zs.length === 1 || (zs.some((z) => /inside|dhaka city/i.test(z.zone) && !/outside/i.test(z.zone)) && zs.some((z) => /outside/i.test(z.zone))); };
@@ -1108,6 +1314,7 @@
         </fieldset>
         <fieldset><legend>Delivery</legend>
           ${ST().pickup ? '<label class="radio"><input type="radio" name="delivery" value="delivery" checked> Home delivery</label><label class="radio"><input type="radio" name="delivery" value="pickup"> Store pickup (free)</label>' : '<input type="hidden" name="delivery" value="delivery">'}
+          ${geoFinder()}
           <div class="addr-grid">
             <label>Division <select name="division" data-geo="division" autocomplete="address-level1"><option value="">Choose division</option>${window.BD_GEO ? Object.keys(window.BD_GEO).map((d) => `<option value="${esc(d)}" ${la.division === d ? 'selected' : ''}>${esc(d)} · ${esc(window.BD_GEO[d].bn)}</option>`).join('') : ''}</select></label>
             <label>District <select name="district" data-geo="district" autocomplete="address-level2" ${la.division ? '' : 'disabled'}>${geoDistricts(la.division, la.district)}</select></label>
@@ -1167,6 +1374,16 @@
     </div>`;
   }
 
+  /* Everything about one ordered item: photo, size and colour, even if the product changed later. */
+  function itemInfo(it) {
+    const p = productById(it.productId); const v = p && p.variants.find((x) => x.id === it.variantId);
+    const size = it.size || (v && v.size) || '', color = it.color || (v && v.color) || '';
+    const label = size || color ? '' : it.label && it.label !== 'Standard' ? it.label : '';
+    const img = (p && p.images && p.images[0]) || (/^https:\/\/[a-z0-9]+\.supabase\.co\//.test(it.image || '') ? it.image : '');
+    return { p, v, size, color, label, hex: (v && v.hex) || '', pic: img ? photo(img, it.name) : p ? productPic(p) : '' };
+  }
+  const itemOpts = (it) => { const x = itemInfo(it); return [x.size && `Size: ${x.size}`, x.color && `Colour: ${x.color}`, x.label].filter(Boolean).map(esc).join(' · '); };
+
   function orderDetail(o) {
     const row = (l, v) => `<div class="tot-row"><dt>${l}</dt><dd>${v}</dd></div>`;
     const mp = o.manualPay;
@@ -1174,7 +1391,7 @@
       ${mp ? `<p class="notice ${mp.status === 'rejected' ? 'bad' : ''}">${mp.status === 'pending' ? `We are checking your ${esc(mp.method)} payment of ${money(mp.amount)} (TrxID ${esc(mp.trxId)}).` : mp.status === 'verified' ? `Payment verified: ${esc(mp.method)} ${money(mp.amount)}, TrxID ${esc(mp.trxId)}.` : `We could not find your ${esc(mp.method)} payment (TrxID ${esc(mp.trxId)}). ${esc(mp.reason || '')} Please call ${esc(state.site.phone)}.`}</p>` : ''}
       ${o.courier ? `<p class="small">Courier: ${esc(o.courier.name)} · Tracking code <strong>${esc(o.courier.tracking)}</strong></p>` : ''}
       <table class="cart-table"><thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Total</th></tr></thead><tbody>
-      ${o.items.map((i) => `<tr><td>${esc(i.name)} <span class="small muted">${esc(i.label)}</span></td><td>${i.qty}</td><td>${money(i.unit * i.qty)}</td></tr>`).join('')}
+      ${o.items.map((i) => `<tr><td><span class="od-item"><span class="od-pic">${itemInfo(i).pic}</span><span>${esc(i.name)}${itemOpts(i) ? `<small class="muted">${itemOpts(i)}</small>` : ''}</span></span></td><td>${i.qty}</td><td>${money(i.unit * i.qty)}</td></tr>`).join('')}
       </tbody></table>
       <dl class="totals">${row('Subtotal', money(o.subtotal))}${o.discount ? row('Coupon', '− ' + money(o.discount)) : ''}${row('Delivery', o.shipping ? money(o.shipping) : 'Free')}${o.codFee ? row('COD fee', money(o.codFee)) : ''}${o.giftUsed ? row('Gift card', '− ' + money(o.giftUsed)) : ''}${o.loyaltyUsed ? row('Loyalty', '− ' + money(o.loyaltyUsed)) : ''}${row('<strong>Total</strong>', '<strong>' + money(o.total) + '</strong>')}</dl>`;
   }
@@ -1191,17 +1408,54 @@
     </section>`;
   }
 
+  /* Taka in words, the Bangladeshi way (lakh, crore). */
+  function takaWords(n) {
+    n = Math.round(Number(n) || 0); if (!n) return 'Zero';
+    const A = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+    const B = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+    const two = (x) => (x < 20 ? A[x] : B[Math.floor(x / 10)] + (x % 10 ? '-' + A[x % 10] : ''));
+    const out = []; const take = (div, name) => { const k = Math.floor(n / div); if (k) { out.push((k > 99 ? takaWords(k) : two(k)) + ' ' + name); n %= div; } };
+    take(1e7, 'Crore'); take(1e5, 'Lakh'); take(1000, 'Thousand'); take(100, 'Hundred'); if (n) out.push(two(n));
+    return out.join(' ');
+  }
+  const niceDate = (d) => { const x = new Date(String(d).slice(0, 10) + 'T00:00:00'); return isNaN(x) ? String(d || '') : x.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); };
+  let sessionChecked = !BE;
   function invoicePage(m) {
     const o = state.orders.find((x) => x.id === decodeURIComponent(m[1]));
-    if (!o) return notFound('We could not find that order.');
-    setMeta(`Invoice ${o.id} | Relaxo`, 'Invoice');
-    return `<div class="invoice">
-      <div class="inv-head"><img src="logo.jpg" alt="" width="64" height="64"><div><h1>${esc(ST().businessName)}</h1><p class="small">${esc(state.site.address)} · ${esc(state.site.phone)} · ${esc(state.site.email)}</p></div></div>
-      <p><strong>Invoice ${esc(o.id)}</strong> · ${esc(o.createdAt)}</p>
-      <p>${esc(o.customer.name)} · ${esc(o.customer.phone)}<br>${esc(o.customer.address || o.delivery)}${o.customer.zone ? ' (' + esc(o.customer.zone) + ')' : ''}</p>
-      ${orderDetail(o)}
-      <p class="no-print"><button class="btn small" type="button" onclick="window.print()">Print</button></p>
-    </div>`;
+    if (!o) return sessionChecked ? notFound('We could not find that order.') : '<p class="loading">Loading the invoice…</p>';
+    const shop = ST().businessName || 'Relaxo Bean Bag', c = o.customer || {}, mp = o.manualPay, site = state.site;
+    setMeta(`Invoice ${o.id} - ${shop}`, 'Invoice');
+    const cancelled = o.status === 'Cancelled';
+    const paid = /^paid/i.test(o.paymentStatus || '') || (mp && mp.status === 'verified') || (o.status === 'Delivered' && /cash/i.test(o.payment || ''));
+    const st = cancelled ? ['bad', 'Cancelled'] : paid ? ['ok', 'Paid'] : mp && mp.status === 'pending' ? ['wait', 'Payment being checked'] : mp && mp.status === 'rejected' ? ['bad', 'Payment not found'] : ['wait', 'Unpaid'];
+    const cod = !paid && !cancelled && /cash on delivery/i.test(o.payment || '');
+    const row = (l, v) => `<div><dt>${l}</dt><dd>${v}</dd></div>`;
+    const ret = ST().returns || {};
+    const retDays = Number(ret.days) || (/within (\d+) day/.exec(ret.policy || '') || [])[1];
+    return `<div class="inv-tools no-print"><button class="btn" type="button" onclick="window.print()">Print or save as PDF</button><p class="small muted">For a PDF, choose “Save as PDF” as the printer.</p></div>
+    <article class="inv">
+      <header class="inv-top">
+        <img src="logo-full.png" alt="${esc(shop)}" width="918" height="716">
+        <div><h1>Invoice</h1><p>No. <b>${esc(o.id)}</b></p><p class="inv-st ${st[0]}">${esc(st[1])}</p></div>
+      </header>
+      <section class="inv-meta">
+        <div><h2>From</h2><p><b>${esc(shop)}</b><br>${esc(site.address)}<br>${esc(site.phone)}<br>${esc(site.email)}</p></div>
+        <div><h2>Bill and deliver to</h2><p><b>${esc(c.name || 'Customer')}</b><br>${c.address ? esc(c.address) : esc(o.delivery || '')}${c.phone ? `<br>${esc(c.phone)}` : ''}${c.email ? `<br>${esc(c.email)}` : ''}</p></div>
+        <dl>${row('Order date', esc(niceDate(o.createdAt)))}${row('Payment', esc(o.payment || ''))}${mp && mp.trxId ? row('TrxID', esc(mp.trxId)) : ''}${row('Delivery', o.pickupPoint ? 'Store pickup' : esc(c.zone || o.delivery || ''))}${o.courier && o.courier.tracking ? row('Courier', `${esc(o.courier.name || 'Steadfast')}<br>${esc(o.courier.tracking)}`) : ''}${o.poNumber ? row('PO number', esc(o.poNumber)) : ''}</dl>
+      </section>
+      <table class="inv-items"><thead><tr><th scope="col">Item</th><th scope="col">Price</th><th scope="col">Qty</th><th scope="col">Amount</th></tr></thead><tbody>
+        ${(o.items || []).map((it) => `<tr><td><span class="inv-it"><span class="inv-pic">${itemInfo(it).pic}</span><span><b>${esc(it.name)}</b>${itemOpts(it) ? `<small>${itemOpts(it)}</small>` : ''}</span></span></td><td>${money(it.unit)}</td><td>${it.qty}</td><td>${money(it.unit * it.qty)}</td></tr>`).join('')}
+      </tbody></table>
+      <section class="inv-sum">
+        <div class="inv-words"><h2>Total in words</h2><p>${takaWords(o.total)} Taka Only</p>${o.note ? `<h2>Customer note</h2><p>${esc(o.note)}</p>` : ''}</div>
+        <dl>${row('Subtotal', money(o.subtotal))}${o.discount ? row(`Discount${o.couponCode ? ' (' + esc(o.couponCode) + ')' : ''}`, '− ' + money(o.discount)) : ''}${row('Delivery', o.shipping ? money(o.shipping) : 'Free')}${o.codFee ? row('Cash on delivery fee', money(o.codFee)) : ''}${o.giftUsed ? row('Gift card', '− ' + money(o.giftUsed)) : ''}${o.loyaltyUsed ? row('Loyalty points', '− ' + money(o.loyaltyUsed)) : ''}<div class="inv-total"><dt>${cod ? 'Cash to collect' : paid ? 'Total paid' : 'Total'}</dt><dd>${money(o.total)}</dd></div></dl>
+      </section>
+      <footer class="inv-foot">
+        <div><h2>Returns</h2><p>Please check your parcel in front of the rider.${retDays ? ` Returns and exchanges within ${esc(retDays)} day${String(retDays) === '1' ? '' : 's'} of delivery, unused and in the original packaging.` : ''}</p></div>
+        <div class="inv-sign"><span></span><p>For ${esc(shop)}</p></div>
+      </footer>
+      <p class="inv-thanks">Thank you for choosing ${esc(shop)}. Questions? Call or WhatsApp ${esc(site.phone)}.</p>
+    </article>`;
   }
 
   function trackPage() {
@@ -1266,7 +1520,7 @@
     const items = state.compare.map(productById).filter(Boolean);
     if (items.length < 2) return `<h1>Compare</h1><p class="empty">Choose at least two products on the <a href="#/shop">shop</a> page, up to three.</p>`;
     const rows = [
-      ['Price', (p) => money(p.price)],
+      ['Price', (p) => { const x = priceSpan(p); return money(x.min) + (x.max > x.min ? ' – ' + money(x.max) : ''); }],
       ['Rating', (p) => (p.reviewCount ? p.rating.toFixed(1) : 'New')],
       ['Category', (p) => catName(p.category)],
       ['Options', (p) => p.variants.map((v) => v.label).join(', ')],
@@ -1294,7 +1548,7 @@
     if (!c) {
       return `<div class="acct-wrap">
         <div class="auth-card">
-          <img src="logo-wide.jpg" alt="${esc(ST().businessName || 'Relaxo Bean Bag')}" class="auth-logo" width="480" height="377">
+          <img src="logo-wide.png" alt="${esc(ST().businessName || 'Relaxo Bean Bag')}" class="auth-logo" width="480" height="374">
           <h1>My account</h1>
           <p class="muted">Your mobile number is your account. Sign in with one of your order numbers, or with your password if you added one.</p>
           <div class="seg" role="tablist"><button type="button" role="tab" class="${loginBy === 'order' ? 'on' : ''}" data-action="login-by" data-by="order">Order number</button><button type="button" role="tab" class="${loginBy === 'pw' ? 'on' : ''}" data-action="login-by" data-by="pw">Password</button></div>
@@ -1339,6 +1593,7 @@
         <label>Mobile number <input value="${esc(d.phone)}" disabled><small class="muted">This is your account ID and cannot be changed.</small></label>
         <label>Email (optional) <input name="email" type="email" autocomplete="email" value="${esc(d.email || '')}" placeholder="For order emails"></label>
         <h3>Delivery address</h3>
+        ${geoFinder()}
         <div class="addr-grid">
           <label>Division <select name="division" data-geo="division"><option value="">Choose division</option>${Object.keys(GEO()).map((k) => `<option value="${esc(k)}" ${ad.division === k ? 'selected' : ''}>${esc(k)} · ${esc(GEO()[k].bn)}</option>`).join('')}</select></label>
           <label>District <select name="district" data-geo="district" ${ad.division ? '' : 'disabled'}>${geoDistricts(ad.division, ad.district)}</select></label>
@@ -1608,16 +1863,19 @@
   function lpPick(L, p) {
     const T = lpT();
     const v = variantOf(p, lpc.vid);
-    const vs = p.variants;
-    return `${vs.length > 1 ? `<p class="lp-lbl">${T.option}</p><div class="lp-vars">${vs.map((x) => `<button type="button" class="lp-var${x.id === v.id ? ' on' : ''}" data-action="lp-var" data-vid="${esc(x.id)}" ${x.stock > 0 ? '' : 'disabled'}>${x.hex ? `<i style="background:${esc(x.hex)}"></i>` : ''}${esc(x.label)}</button>`).join('')}</div>` : ''}
+    const vs = p.variants; const sp = priceSpan(p);
+    return `${vs.length > 1 ? `<p class="lp-lbl">${T.option}</p><div class="lp-vars">${vs.map((x) => `<button type="button" class="lp-var${x.id === v.id ? ' on' : ''}" data-action="lp-var" data-vid="${esc(x.id)}" ${x.stock > 0 ? '' : 'disabled'}>${x.hex ? `<i style="background:${esc(x.hex)}"></i>` : ''}${esc(x.label)}${sp.max > sp.min ? ` <b>${money(lpUnit(L, p, true, x))}</b>` : ''}</button>`).join('')}</div>` : ''}
       <div class="lp-qrow"><span class="lp-lbl">${T.qty}</span><div class="stepper" role="group" aria-label="${T.qty}"><button type="button" data-action="lp-qty" data-d="-1" aria-label="−">−</button><input value="${lpc.qty}" readonly aria-label="${T.qty}"><button type="button" data-action="lp-qty" data-d="1" aria-label="+">+</button></div></div>
-      ${(L.addons || []).length ? `<p class="lp-lbl">${T.addons}</p><div class="lp-addons">${L.addons.map((a) => { const q = productById(a.productId); if (!q || q.id === p.id) return ''; const qv = buyVariant(q); const out = !qv || qv.stock <= 0; const u = lpUnit(L, q, false); return `<label class="lp-addon${out ? ' out' : ''}"><input type="checkbox" name="lp-addon" value="${esc(q.id)}" ${lpc.addons.includes(q.id) ? 'checked' : ''} ${out ? 'disabled' : ''}><span class="lp-add-pic">${productPic(q)}</span><span class="lp-add-name">${esc(q.name)}${a.note ? `<small>${esc(a.note)}</small>` : ''}</span><span class="lp-add-price">+ ${money(u)}${u < q.price ? ` <s>${money(q.price)}</s>` : ''}</span></label>`; }).join('')}</div>` : ''}`;
+      ${(L.addons || []).length ? `<p class="lp-lbl">${T.addons}</p><div class="lp-addons">${L.addons.map((a) => { const q = productById(a.productId); if (!q || q.id === p.id) return ''; const qv = buyVariant(q); const out = !qv || qv.stock <= 0; const u = lpUnit(L, q, false, qv); return `<label class="lp-addon${out ? ' out' : ''}"><input type="checkbox" name="lp-addon" value="${esc(q.id)}" ${lpc.addons.includes(q.id) ? 'checked' : ''} ${out ? 'disabled' : ''}><span class="lp-add-pic">${productPic(q)}</span><span class="lp-add-name">${esc(q.name)}${a.note ? `<small>${esc(a.note)}</small>` : ''}</span><span class="lp-add-price">+ ${money(u)}${u < vPrice(q, qv) ? ` <s>${money(vPrice(q, qv))}</s>` : ''}</span></label>`; }).join('')}</div>` : ''}`;
   }
+  const lpPrices = (L, p, v) => { const unit = lpUnit(L, p, true, v); const b = vPrice(p, v); return { unit, regular: unit < b ? b : vWas(p, v) }; };
+  const lpPriceHtml = (unit, regular) => `<strong>${money(unit)}</strong>${regular ? ` <s>${money(regular)}</s> <span class="lp-save">${lpT().save} ${money(regular - unit)}</span>` : ''}`;
   function lpRefresh() {
     const L = lpc && landingBySlug(lpc.slug); const p = L && productById(L.productId);
     if (!p) return;
     const box = document.querySelector('.lp-pick'); if (box) box.innerHTML = lpPick(L, p);
     const v = variantOf(p, lpc.vid);
+    const pr = document.querySelector('.lp-price'); if (pr) { const x = lpPrices(L, p, v); pr.innerHTML = lpPriceHtml(x.unit, x.regular); }
     const img = document.querySelector('.lp-hero-img'); if (img && v.image) img.innerHTML = photo(v.image, p.name);
     const f = document.getElementById('checkout-form'); if (f) updateSummary(f);
   }
@@ -1644,8 +1902,7 @@
     const T = lpT();
     setMeta(`${L.headline || p.name} | ${ST().businessName || 'Relaxo'}`, L.subheadline || p.description || '');
     const v = variantOf(p, lpc.vid);
-    const unit = lpUnit(L, p, true);
-    const regular = unit < p.price ? p.price : (p.compareAt && p.compareAt > p.price ? p.compareAt : 0);
+    const { unit, regular } = lpPrices(L, p, v);
     const off = regular ? Math.round((1 - unit / regular) * 100) : 0;
     const stock = stockOf(p);
     const imgs = (L.images && L.images.length ? L.images : p.images || []).filter(Boolean);
@@ -1666,7 +1923,7 @@
         <div class="lp-hero-text">
           <h1>${esc(L.headline || p.name)}</h1>
           ${L.subheadline ? `<p class="lp-sub">${esc(L.subheadline)}</p>` : ''}
-          <p class="lp-price"><strong>${money(unit)}</strong>${regular ? ` <s>${money(regular)}</s> <span class="lp-save">${T.save} ${money(regular - unit)}</span>` : ''}</p>
+          <p class="lp-price">${lpPriceHtml(unit, regular)}</p>
           ${L.stockNote ? `<p class="lp-stock">${esc(L.stockNote)}</p>` : stock > 0 && stock <= 10 ? `<p class="lp-stock">${T.stockLeft(stock)}</p>` : ''}
           ${go}
           <ul class="lp-trust"><li>${codOn ? T.cod : T.fast}</li><li>${L.freeDelivery && lpOffersOk() ? T.free : T.check}</li>${ph ? `<li><a href="tel:${esc(ph)}">${T.call}: ${esc(ph)}</a></li>` : `<li>${T.fast}</li>`}</ul>
@@ -1711,7 +1968,7 @@
   }
   function lpHeader() {
     const ph = state.site.phone || '';
-    return `<div class="lp-head"><a href="#/" class="lp-logo"><img src="/logo-wide.jpg" alt="${esc(ST().businessName || 'Relaxo Bean Bag')}"></a>${ph ? `<a class="lp-call" href="tel:${esc(ph)}">${esc(ph)}</a>` : ''}</div>`;
+    return `<div class="lp-head"><a href="#/" class="lp-logo"><img src="/logo-wide.png" alt="${esc(ST().businessName || 'Relaxo Bean Bag')}"></a>${ph ? `<a class="lp-call" href="tel:${esc(ph)}">${esc(ph)}</a>` : ''}</div>`;
   }
 
   function notFound(msg) {
@@ -1766,7 +2023,7 @@
     if (!FT().chat || (onLanding() && !chatOpen)) { el.innerHTML = wa ? `<div class="chat">${wa}</div>` : ''; return; }
     el.innerHTML = `<div class="chat">${wa}
       ${chatOpen ? `<div class="chat-panel" role="dialog" aria-label="Live chat with Relaxo">
-        <div class="chat-head"><img src="logo.jpg" alt=""><div><strong>Relaxo support</strong><span class="${online ? 'on' : 'off'}">${online ? 'Online now' : 'Offline. We reply when we are back.'}</span></div><button class="link" data-action="chat-toggle" aria-label="Close chat">✕</button></div>
+        <div class="chat-head"><img src="icons/mark.png" alt=""><div><strong>Relaxo support</strong><span class="${online ? 'on' : 'off'}">${online ? 'Online now' : 'Offline. We reply when we are back.'}</span></div><button class="link" data-action="chat-toggle" aria-label="Close chat">✕</button></div>
         <div class="chat-log" aria-live="polite">
           <p class="bub agent">${esc(state.site.chatGreeting)}</p>
           ${msgs.map((m) => `<p class="bub ${m.from}">${esc(m.text)}<time>${m.from === 'agent' ? 'Relaxo · ' : m.from === 'bot' ? 'Auto reply · ' : ''}${fmt(m.at)}</time></p>`).join('')}
@@ -1815,6 +2072,7 @@
     const lpL = lpm && fts.landing ? landingBySlug(decodeURIComponent(lpm[1])) : null;
     const lpMin = !!(lpL && lpL.minimal !== false);
     document.body.classList.toggle('on-lp', !!lpm);
+    document.body.classList.toggle('on-inv', /^#\/invoice\//.test(h));
     document.body.classList.toggle('on-cart', /^#\/cart/.test(h) && state.cart.length > 0);
     $('#header').innerHTML = lpMin ? lpHeader() : header();
     $('#footer').innerHTML = lpMin ? `<p class="lp-foot">© ${new Date().getFullYear()} ${esc(ST().businessName || 'Relaxo Bean Bag')} · <a href="#/policy/returns">Returns</a> · <a href="#/contact">Contact</a></p>` : footer();
@@ -1864,37 +2122,26 @@
       document.querySelectorAll('.drawer-tabs button').forEach((b) => b.classList.toggle('on', b === el));
       document.querySelectorAll('.drawer-pane').forEach((p) => { p.hidden = p.dataset.pane !== el.dataset.tab; });
     },
-    buyNow(el) {
-      const sel = document.querySelector('input[name=variant]:checked');
-      const vid = el.dataset.vid || (sel && sel.value);
-      const qEl = $('#qty');
-      const qty = Math.max(1, Math.min(99, parseInt((qEl && qEl.value) || '1', 10) || 1));
-      const p = productById(el.dataset.pid);
-      if (!p) return;
-      const v = variantOf(p, vid);
-      if (!v || v.stock <= 0) return toast('That option is out of stock.');
-      if (qty > v.stock) return toast(`Only ${v.stock} left in stock.`);
-      state.buyNow = { key: v.id, productId: p.id, variantId: v.id, qty };
-      save();
-      location.hash = '#/checkout';
+    options(el) { openSheet(el.dataset.pid, el); },
+    'sheet-close'() { closeSheet(); },
+    'opt-pick'(el) { const c = el.dataset.ctx; if (!SEL[c]) return; SEL[c].vid = el.dataset.vid; optQty(c); optDraw(c); const n = document.querySelector(`[data-optbox="${c}"] [data-vid="${CSS.escape(el.dataset.vid)}"]`); if (n) n.focus({ preventScroll: true }); },
+    'opt-step'(el) { const c = el.dataset.ctx; if (!SEL[c]) return; SEL[c].qty = (parseInt(SEL[c].qty, 10) || 1) + Number(el.dataset.d); const n = optQty(c); const i = document.querySelector(`[data-optqty="${c}"]`); if (i) i.value = n; },
+    'opt-add'(el) {
+      const c = el.dataset.ctx; const q = SEL[c]; if (!q) return;
+      if (addToCart(q.pid, q.vid, optQty(c), el.getBoundingClientRect()) && c === 'sheet') closeSheet();
     },
+    'opt-buy'(el) { const c = el.dataset.ctx; if (SEL[c]) goBuy(SEL[c].pid, SEL[c].vid, optQty(c)); },
+    'shop-search'(el) {
+      const f = el.closest('form'); const i = f.q;
+      if (f.classList.contains('open')) { if (i.value.trim() || f.dataset.q) FORMS['shop-filter'](f); else { f.classList.remove('open'); el.setAttribute('aria-expanded', 'false'); } return; }
+      f.classList.add('open'); el.setAttribute('aria-expanded', 'true'); i.focus();
+    },
+    'geo-pick'(el) { geoPick(el.closest('form'), el.dataset.v.split('|')); },
     menu(el) {
       const m = document.getElementById('menu');
       if (!m) return;
       m.hidden = !m.hidden;
       el.setAttribute('aria-expanded', String(!m.hidden));
-    },
-    add(el) {
-      const sel = document.querySelector('input[name=variant]:checked');
-      const vid = el.dataset.vid || (sel && sel.value);
-      const qEl = $('#qty');
-      const qty = Math.max(1, Math.min(99, parseInt((qEl && qEl.value) || '1', 10) || 1));
-      addToCart(el.dataset.pid, vid, qty);
-    },
-    step(el) {
-      const q = $('#qty'); if (!q) return;
-      const max = parseInt(q.max, 10) || 99;
-      q.value = String(Math.max(1, Math.min(max, (parseInt(q.value, 10) || 1) + parseInt(el.dataset.d, 10))));
     },
     qty(el) {
       const line = state.cart.find((l) => l.key === el.dataset.key);
@@ -2016,6 +2263,7 @@
       const fd = new FormData(f);
       const author = String(fd.get('author') || '').trim();
       const text = String(fd.get('text') || '').trim();
+      if (!fd.get('rating')) return toast('Tap a star to give your rating.');
       if (!author || !text) return toast('Add your name and review text.');
       const rv = { id: 'R' + Date.now().toString(36), productId: f.dataset.pid, author, rating: parseInt(fd.get('rating'), 10) || 5, text, status: 'pending', at: today() };
       if (BE) { BE.submit('review', rv).then(() => { flash = '<p class="notice">Thanks. Your review will show after the owner approves it.</p>'; render(); }).catch((e) => toast(e.message)); return; }
@@ -2146,6 +2394,8 @@
 
   window.addEventListener('hashchange', () => {
     const m = document.getElementById('menu'); if (m) m.hidden = true;
+    closeSheet(true);
+    const cp = document.getElementById('cart-pop'); if (cp && /^#\/(cart|checkout)/.test(location.hash)) cp.classList.remove('show');
     if (state.buyNow && location.hash.indexOf('#/checkout') !== 0) { state.buyNow = null; save(); }
   });
   document.addEventListener('click', (e) => {
@@ -2157,6 +2407,35 @@
   document.addEventListener('input', (e) => {
     if (paySheet && e.target.closest && e.target.closest('#paysheet')) { const er = document.querySelector('#paysheet .ps-err'); if (er) er.remove(); paySheet.err = ''; }
   });
+  document.addEventListener('input', (e) => {
+    const t = e.target; if (!t || !t.form && !t.dataset) return;
+    if (t.name === 'geoq') geoShow(t.form, t.value);
+    if (t.dataset.optqty && SEL[t.dataset.optqty]) SEL[t.dataset.optqty].qty = t.value;
+    const b = t.closest('.bad'); if (b && t.form) clearFieldErrors(t.form, b);
+  });
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset && t.dataset.optqty && SEL[t.dataset.optqty]) t.value = optQty(t.dataset.optqty);
+    if (t.dataset && 'autosort' in t.dataset) FORMS['shop-filter'](t.form);
+    if (t.name === 'rating' && t.closest('.rate')) t.closest('.rate').querySelector('.rate-say').textContent = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'][+t.value] || '';
+    if (t.dataset && t.dataset.geo && t.form && t.form.elements.geoq) { t.form.elements.geoq.value = ''; const b = t.form.querySelector('.geo-find.bad'); if (b) clearFieldErrors(t.form, b); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && document.getElementById('optsheet')) return closeSheet();
+    if (e.key === 'Tab' && document.getElementById('optsheet')) { // keep the keyboard inside the sheet
+      const a = [...document.querySelectorAll('#optsheet button:not(:disabled), #optsheet input, #optsheet a:not([tabindex])')]; const first = a[0], last = a[a.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement.classList.contains('osheet-card'))) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      return;
+    }
+    const t = e.target; if (!t || t.name !== 'geoq') return;
+    const ul = t.form.querySelector('.geo-list'); const li = [...ul.querySelectorAll('[role=option]')]; let i = li.findIndex((x) => x.getAttribute('aria-selected') === 'true');
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); if (!li.length || ul.hidden) return;
+      i = (i + (e.key === 'ArrowDown' ? 1 : -1) + li.length) % li.length;
+      li.forEach((x, k) => x.setAttribute('aria-selected', String(k === i))); li[i].scrollIntoView({ block: 'nearest' }); t.setAttribute('aria-activedescendant', li[i].id);
+    } else if (e.key === 'Enter') { e.preventDefault(); if (!ul.hidden && li.length) geoPick(t.form, li[Math.max(0, i)].dataset.v.split('|')); } else if (e.key === 'Escape') geoShow(t.form, '');
+  });
+  document.addEventListener('pointerdown', (e) => { document.querySelectorAll('.geo-list:not([hidden])').forEach((ul) => { if (!ul.parentElement.contains(e.target)) { ul.hidden = true; const i = ul.parentElement.querySelector('input'); if (i) i.setAttribute('aria-expanded', 'false'); } }); });
   document.addEventListener('submit', (e) => {
     const f = e.target.closest && e.target.closest('form[data-form]');
     if (!f) return;
@@ -2172,11 +2451,7 @@
       if (t.dataset.geo === 'division') { f.district.innerHTML = geoDistricts(div, ''); f.district.disabled = !div; f.upazila.innerHTML = geoUpazilas('', '', ''); f.upazila.disabled = true; }
       if (t.dataset.geo === 'division' || t.dataset.geo === 'district') {
         if (t.dataset.geo === 'district') { f.upazila.innerHTML = geoUpazilas(div, dist, ''); f.upazila.disabled = !dist; }
-        const z = zoneAuto(f.district.value);
-        const pick = f.querySelector('.zone-pick');
-        if (z && f.zone) f.zone.value = z;
-        if (pick) pick.hidden = zonesMappable();
-        const note = f.querySelector('.zone-note'); if (note) note.innerHTML = zoneNote(f.district.value);
+        geoZone(f);
       }
     }
     if (t && t.name === 'lp-addon' && lpc) {
@@ -2217,7 +2492,7 @@
     get CATEGORIES() { return state.categories; },
     DEFAULT_SLIDES, defaultSite, art,
     money, esc, today, track, save, render, toast, replaceState, reset: () => replaceState(R.seed()),
-    productById, stockOf, computeTotals, queueEmail, fireWebhook, isBusiness, returnPolicyDraft, defaultSettings,
+    productById, stockOf, vPrice, vWas, priceSpan, itemInfo, itemOpts, computeTotals, queueEmail, fireWebhook, isBusiness, returnPolicyDraft, defaultSettings,
     FT, FEATURE_DEFAULTS, LP_SECTIONS, landingBySlug, get serverV() { return serverV; },
     BE, storeImage: (src, folder) => (BE && BE.role ? BE.storeImage(src, folder) : Promise.resolve(src)),
     setState: (s) => { state = s; },
@@ -2245,6 +2520,8 @@
         if (changed && !typing) { const y = window.scrollY; render(); window.scrollTo(0, y); }
       }
       try { await BE.restoreSession(state); } catch (e) { console.warn(e); }
+      sessionChecked = true;
+      if (/^#\/invoice\//.test(location.hash) && bootShown) render();
       // live chat for customers: check for replies
       setInterval(() => {
         if ((location.hash || '').indexOf('#/admin') === 0) return;
@@ -2272,7 +2549,7 @@
   /* First visit only: the page frame with soft grey blocks while the shop data arrives (never the sample products). */
   function skeleton() {
     if ((location.hash || '').indexOf('#/admin') === 0) { $('#app').innerHTML = '<p class="loading">Loading…</p>'; return; }
-    $('#header').innerHTML = `<div class="sk-head"><span class="sk sk-ico"></span><img src="/logo-wide.jpg" alt="Relaxo Bean Bag" width="120" height="94"><span class="sk sk-ico"></span></div>`;
+    $('#header').innerHTML = `<div class="sk-head"><span class="sk sk-ico"></span><img src="/logo-wide.png" alt="Relaxo Bean Bag" width="120" height="94"><span class="sk sk-ico"></span></div>`;
     $('#app').innerHTML = `<div class="sk sk-hero"></div><div class="sk sk-line w40"></div><div class="sk-row">${'<div class="sk sk-tile"></div>'.repeat(4)}</div><div class="sk sk-line w40"></div><div class="sk-grid">${'<div><div class="sk sk-card"></div><div class="sk sk-line"></div><div class="sk sk-line w60"></div></div>'.repeat(4)}</div>`;
   }
   window.RELAXO_SYNC_STATUS = (s, msg) => { if (s === 'error') toast('Not saved to the server: ' + msg); };
