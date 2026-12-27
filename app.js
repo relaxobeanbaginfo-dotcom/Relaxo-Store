@@ -1373,7 +1373,7 @@
   let areasLoading = null;
   function loadAreas() {
     if (window.BD_AREAS) return Promise.resolve();
-    if (!areasLoading) areasLoading = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/bd-areas.js?v=39'; sc.onload = res; sc.onerror = () => { areasLoading = null; sc.remove(); rej(new Error('areas')); }; document.head.appendChild(sc); });
+    if (!areasLoading) areasLoading = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/bd-areas.js?v=40'; sc.onload = res; sc.onerror = () => { areasLoading = null; sc.remove(); rej(new Error('areas')); }; document.head.appendChild(sc); });
     return areasLoading;
   }
   function geoIndex() {

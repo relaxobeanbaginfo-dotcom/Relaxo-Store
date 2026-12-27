@@ -187,3 +187,10 @@ Open **Staff admin** (link in the store footer, or add `#/admin` to the address)
 - **Photos:** the demo shrinks photos and keeps them in the browser (about 5 MB total). The live store uploads
   them to server storage or a CDN, so there is no limit in practice.
 - **Admin sign-in:** the demo has no password. The live store needs staff accounts with passwords and the same roles.
+
+## Speed and caching (v39)
+
+- `functions/index.js` runs at Cloudflare and puts the shop data and first banner inside the home page. `functions/img/` serves shop photos from our own address. If they stop, the store still loads the normal way.
+- `app.js`, `styles.css`, `backend.js`, `data.js`, `bd-geo.js` and `bd-areas.js` are kept by browsers for a year. After changing one, publish it first, then raise `?v=NN` in `index.html`, `admin.html`, `app.js` and `sw.js` in a second push. This way nobody keeps an old file under the new number.
+- Photos added in the admin are saved in two sizes (`name.w.webp` and `name.w-s.webp`).
+- Review photos need `supabase/v10_review_photos.sql`.
