@@ -867,7 +867,7 @@
           <button type="submit" aria-label="Search">${ICON.search}</button>
         </form>
         <div class="tools">
-          <a class="hide-sm" href="#/wishlist" aria-label="Saved items">${ICON.heart}<b>${state.wishlist.length}</b></a>
+          <a class="hide-sm" href="#/wishlist" aria-label="Saved items: ${state.wishlist.length}">${ICON.heart}<b>${state.wishlist.length}</b></a>
           <a class="hide-sm" href="#/account" aria-label="Account">${ICON.user}</a>
           <a class="bag" href="#/cart" aria-label="Bag: ${count}">${ICON.bag}<b>${count}</b></a>
         </div>

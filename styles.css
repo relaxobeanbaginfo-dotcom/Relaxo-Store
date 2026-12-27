@@ -1853,3 +1853,7 @@ b, strong, th { font-weight: 500; }
 .lb-x { top: calc(10px + env(safe-area-inset-top)); right: 12px; } .lb-n.p { left: 10px; } .lb-n.n { right: 10px; } .lb-c { position: absolute; bottom: 18px; color: #FBF6F0; font-size: .9rem; }
 .rv-cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); margin-bottom: 28px; } .rv-card { margin: 0; } .rv-card p { margin: 0 0 8px; overflow-wrap: anywhere; } .rv-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .rv-act { display: flex; gap: 10px; margin: 12px 0 0 !important; }
 .rv-st { font-size: .78rem; padding: 3px 10px; border-radius: 99px; background: var(--cream-2); } .rv-st.pending { background: #FFF0D2; color: #6B4300; } .rv-st.approved { background: #DDEBE3; color: #234A3C; }
+/* banner photo under the dark shade; the first screen is tall enough from the start, so nothing jumps when the products arrive */
+.slide-bg { z-index: 0; } .slide.has-photo::before { z-index: 1; }
+#app:has(> .pre) { min-height: 240vh; } html { scrollbar-gutter: stable; } .in-admin { scrollbar-gutter: auto; }
+@media (min-width: 761px) { .mini-cart { bottom: 136px; } }
