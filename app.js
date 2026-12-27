@@ -127,7 +127,7 @@
     if (pixelReady === id) { if (here !== loadPixel.last && typeof window.fbq === 'function') { loadPixel.last = here; window.fbq('track', 'PageView'); } return; }
     pixelReady = id; loadPixel.last = here;
     /* Facebook's standard loader */
-    (function (f, b, e, v, n, t, sc) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; sc = b.getElementsByTagName(e)[0]; sc.parentNode.insertBefore(t, sc); })(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+    (function (f, b, e, v, n, t, sc) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; sc = b.getElementsByTagName(e)[0]; let done = false; const go = () => { if (done) return; done = true; sc.parentNode.insertBefore(t, sc); }; if (/^#\/(l\/|checkout|order)/.test(location.hash)) go(); else { afterLoad(go, 2500); ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach((x) => f.addEventListener(x, go, { once: true, passive: true })); f.addEventListener('pagehide', go, { once: true }); } })(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
     window.fbq('init', id);
     window.fbq('track', 'PageView');
   }
@@ -255,6 +255,11 @@
   const productBySlug = (slug) => state.products.find((p) => p.slug === slug);
   const productById = (id) => state.products.find((p) => p.id === id);
   const shopProducts = () => state.products.filter((p) => !p.hidden); // what customers can see
+  const ON_SITE = /^https?:$/.test(location.protocol) && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  const picked = (flag, rank) => shopProducts().filter((p) => p[flag]).sort((a, b) => (a[rank] || 999) - (b[rank] || 999));
+  // New arrivals and Popular products: chosen in the admin; when nothing is chosen the store fills them by itself
+  const newArrivals = () => { const l = picked('newPick', 'newRank'); return (l.length ? l : [...shopProducts()].reverse()).slice(0, l.length ? 12 : 8); };
+  const popularProducts = () => { const l = picked('popPick', 'popRank'); return (l.length ? l : [...shopProducts()].sort((a, b) => (b.reviewCount || 0) - (a.reviewCount || 0))).slice(0, l.length ? 12 : 8); };
   const bestSellers = () => shopProducts().filter((p) => p.bestSeller).sort((a, b) => (a.bestRank || 999) - (b.bestRank || 999)); // chosen in Admin → Best sellers
   const buyVariant = (p) => p.variants.find((v) => v.stock > 0) || p.variants[0];
   const stockOf = (p) => p.variants.reduce((a, v) => a + v.stock, 0);
@@ -864,7 +869,7 @@
         <div class="tools">
           <a class="hide-sm" href="#/wishlist" aria-label="Saved items">${ICON.heart}<b>${state.wishlist.length}</b></a>
           <a class="hide-sm" href="#/account" aria-label="Account">${ICON.user}</a>
-          <a class="bag" href="#/cart" aria-label="Bag">${ICON.bag}<b>${count}</b></a>
+          <a class="bag" href="#/cart" aria-label="Bag: ${count}">${ICON.bag}<b>${count}</b></a>
         </div>
       </div>
     </header>
@@ -955,9 +960,21 @@
   }
 
 
-  const photo = (src, alt) => `<img class="photo" src="${esc(src)}" alt="${esc(alt)}" loading="lazy">`;
-  const productPic = (p, hex) => (p.images && p.images.length ? photo(p.images[0], p.name) : artFor(p, hex));
-  const catPic = (c, fallbackKind, fallbackHex) => (c.image ? photo(c.image, c.name) : art(fallbackKind, fallbackHex, { label: c.name, plant: true }));
+  /* Shop photos come through /img/ on our own address (kept by the browser for a year). Photos named
+     "….w.webp" or "….w.jpg" also have a small copy "….w-s.webp", which phones get for small boxes. */
+  const MEDIA = /^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/(media|reviews)\//;
+  const imgUrl = (src) => (ON_SITE && MEDIA.test(src || '') ? String(src).replace(/^https:\/\/[^/]+\/storage\/v1\/object\/public\//, '/img/') : String(src || ''));
+  const SMALL = /\.w\.(webp|jpg)$/;
+  const smallUrl = (src) => imgUrl(SMALL.test(src || '') ? String(src).replace(SMALL, '.w-s.$1') : src);
+  const srcset = (src, small, big) => (SMALL.test(src || '') ? ` srcset="${esc(smallUrl(src))} ${small}w, ${esc(imgUrl(src))} ${big}w"` : '');
+  const photo = (src, alt, sizes) => `<img class="photo" src="${esc(imgUrl(src))}"${srcset(src, 450, 900)} sizes="${sizes || '(max-width: 760px) 46vw, 290px'}" alt="${esc(alt)}" loading="lazy" decoding="async">`;
+  document.addEventListener('error', (e) => { // if /img/ ever fails, load the photo straight from storage
+    const t = e.target; if (!t || t.tagName !== 'IMG' || t.dataset.retry || !/\/img\//.test(t.currentSrc || t.src)) return;
+    const base = (window.RELAXO_SUPABASE || {}).url; if (!base) return; t.dataset.retry = '1'; const p = new URL(t.src).pathname.replace(/^\/img\//, ''); t.removeAttribute('srcset'); t.src = base + '/storage/v1/object/public/' + p;
+  }, true);
+  const PDP_SIZES = '(max-width: 760px) 94vw, 600px';
+  const productPic = (p, hex, sizes) => (p.images && p.images.length ? photo(p.images[0], p.name, sizes) : artFor(p, hex));
+  const catPic = (c, fallbackKind, fallbackHex) => (c.image ? `<img class="photo" src="${esc(smallUrl(c.image))}" alt="" loading="lazy" decoding="async">` : art(fallbackKind, fallbackHex, { label: c.name, plant: true }));
 
   function card(p) {
     const stock = stockOf(p);
@@ -968,7 +985,7 @@
     return `<article class="card">
       <a class="card-img" href="#/product/${p.slug}" aria-label="${esc(p.name)}">
         ${productPic(p)}
-        <span class="tags">${off ? `<span class="badge">-${off}%</span>` : ''}${p.bestSeller ? '<span class="hot">HOT</span>' : ''}${out ? '<span class="sold">SOLD OUT</span>' : ''}</span>
+        <span class="tags" aria-hidden="true">${off ? `<span class="badge">-${off}%</span>` : ''}${p.bestSeller ? '<span class="hot">HOT</span>' : ''}${out ? '<span class="sold">SOLD OUT</span>' : ''}</span>
       </a>
       <button class="heart" data-action="wish" data-pid="${p.id}" aria-pressed="${wish}" aria-label="${wish ? 'Remove from saved' : 'Save'}">${wish ? ICON.heartFull : ICON.heart}</button>
       <h3><a href="#/product/${p.slug}">${esc(p.name)}</a></h3>
@@ -992,6 +1009,7 @@
     const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
     return lum > 0.6 ? { fg: '#141A2A', ac: '#1D2B4F' } : { fg: '#FBF6F0', ac: '#F2A93B' };
   }
+  const HERO_SIZES = '(max-width: 1240px) 100vw, 1240px'; // functions/index.js uses the same text
   let slideTimer = null;
   function startSlider() {
     clearInterval(slideTimer);
@@ -1002,14 +1020,17 @@
     let i = 0;
     const show = (n) => {
       i = (n + slides.length) % slides.length;
-      slides.forEach((el, k) => { el.classList.toggle('on', k === i); el.setAttribute('aria-hidden', String(k !== i)); });
+      slides.forEach((el, k) => { el.classList.toggle('on', k === i); el.setAttribute('aria-hidden', String(k !== i)); el.inert = k !== i; el.querySelectorAll('a').forEach((x) => { x.tabIndex = k === i ? 0 : -1; }); });
       dots.forEach((el, k) => el.setAttribute('aria-current', String(k === i)));
     };
-    root._show = show;
+    // the other posters load after the page is ready, so the first one appears sooner
+    const more = () => root.querySelectorAll('.slide-bg[data-src]').forEach((im) => { im.sizes = HERO_SIZES; if (im.dataset.set) im.srcset = im.dataset.set; im.src = im.dataset.src; im.removeAttribute('data-src'); });
+    afterLoad(more, 1200);
+    root._show = (n) => { more(); show(n); };
     root._get = () => i;
     show(0);
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!reduce) slideTimer = setInterval(() => { if (!document.hidden) show(i + 1); }, 4500);
+    if (!reduce) slideTimer = setInterval(() => { if (!document.hidden && document.readyState === 'complete') { more(); show(i + 1); } }, 4500);
     let x0 = null;
     root.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
     root.addEventListener('touchend', (e) => {
@@ -1049,11 +1070,14 @@
     stripRaf = requestAnimationFrame(step);
   }
 
+  /* runs fn once the page has finished loading, plus a short wait */
+  function afterLoad(fn, wait) { const go = () => setTimeout(fn, wait || 0); if (document.readyState === 'complete') go(); else window.addEventListener('load', go, { once: true }); }
+  let homeTab = '';
   function home() {
     setMeta('Relaxo Bean Bag', 'Bean bags, covers, refills and bundles, delivered across Bangladesh.');
-    const tab = hashParams().get('tab') || 'new';
+    const tab = homeTab = homeTab || (hashParams().get('tab') === 'popular' ? 'popular' : 'new');
     const best = bestSellers().slice(0, 12);
-    const tabList = tab === 'popular' ? [...shopProducts()].sort((a, b) => (b.reviewCount || 0) - (a.reviewCount || 0)).slice(0, 8) : [...shopProducts()].reverse().slice(0, 8);
+    const tabList = tab === 'popular' ? popularProducts() : newArrivals();
     const reviews = state.reviews.filter((r) => r.status === 'approved').slice(0, 6);
     const catTiles = [
       ...state.categories.map((c) => ({ c, name: c.name, link: `#/shop?cat=${c.slug}`, kind: { covers: 'cover', refills: 'refill', accessories: 'accessory', bundles: 'bundle' }[c.slug] || 'classic', hex: { covers: '#2C3E6B', refills: '#F2A93B', accessories: '#B5462F', bundles: '#3E6B5C' }[c.slug] || '#1D2B4F' })),
@@ -1061,7 +1085,8 @@
     const SLIDES = state.site.slides.length ? state.site.slides : DEFAULT_SLIDES;
     const show = state.site.show;
     return `<section class="slider" aria-roledescription="carousel" aria-label="Offers">
-      ${SLIDES.map((sl, k) => { const tc = sl.image ? { fg: '#FBF6F0', ac: '#F2A93B' } : textOn(sl.bg); return `<div class="slide${sl.image ? ' has-photo' : ''}" style="--bg:${esc(sl.bg)};--fg:${tc.fg};--ac:${tc.ac}${sl.image ? `;background-image:url('${esc(sl.image)}')` : ''}" role="group" aria-roledescription="slide" aria-label="${k + 1} of ${SLIDES.length}">
+      ${SLIDES.map((sl, k) => { const tc = sl.image ? { fg: '#FBF6F0', ac: '#F2A93B' } : textOn(sl.bg); return `<div class="slide${sl.image ? ' has-photo' : ''}" style="--bg:${esc(sl.bg)};--fg:${tc.fg};--ac:${tc.ac}" role="group" aria-roledescription="slide" aria-label="${k + 1} of ${SLIDES.length}">
+        ${sl.image ? `<img class="slide-bg" alt="" ${k ? `data-src="${esc(imgUrl(sl.image))}" data-set="${SMALL.test(sl.image) ? esc(`${smallUrl(sl.image)} 900w, ${imgUrl(sl.image)} 1600w`) : ''}"` : `src="${esc(imgUrl(sl.image))}"${srcset(sl.image, 900, 1600)} fetchpriority="high"`} sizes="${HERO_SIZES}">` : ''}
         <div class="slide-copy">
           ${sl.kicker ? `<p class="slide-kicker">${esc(sl.kicker)}</p>` : ''}
           <h2>${esc(sl.title)}</h2>
@@ -1081,22 +1106,21 @@
     </section>` : ''}
 
     ${show.best && best.length ? `<section class="section">
-      <div class="sec-head"><h2>Best sellers</h2><a href="#/shop?sort=best">View all</a></div>
+      <div class="sec-head"><h2>Best Selling Products</h2><a href="#/shop?sort=best">View all</a></div>
       <div class="rail">${best.map(card).join('')}</div>
     </section>` : ''}
 
     ${show.all ? `<section class="section">
       <div class="sec-head centre-head"><h2>All products</h2></div>
       <div class="tabs" role="tablist">
-        <a role="tab" href="#/?tab=new" class="${tab !== 'popular' ? 'on' : ''}">New arrivals</a>
-        <a role="tab" href="#/?tab=popular" class="${tab === 'popular' ? 'on' : ''}">Popular products</a>
+        ${[['new', 'New arrivals'], ['popular', 'Popular products']].map(([k, l]) => `<button type="button" role="tab" id="tab-${k}" data-action="home-tab" data-tab="${k}" aria-controls="home-list" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}
       </div>
-      ${tabList.length ? grid(tabList) + '<p class="centre-link"><a class="btn ghost" href="#/shop">See all products</a></p>' : `<p class="empty centre">New products are coming soon. Message us on <a href="https://wa.me/${esc(state.site.whatsapp || '')}">WhatsApp</a> or use Live chat to order now.</p>`}
+      ${tabList.length ? `<div id="home-list" role="tabpanel" aria-labelledby="tab-${tab}">${grid(tabList)}</div>` + '<p class="centre-link"><a class="btn ghost" href="#/shop">See all products</a></p>' : `<p class="empty centre">New products are coming soon. Message us on <a href="https://wa.me/${esc(state.site.whatsapp || '')}">WhatsApp</a> or use Live chat to order now.</p>`}
     </section>` : ''}
 
     ${show.trust && reviews.length ? `<section class="section trust">
       <div class="sec-head centre-head"><h2>What our customers say</h2></div>
-      <div class="rail quotes">${reviews.map((r) => `<figure class="quote"><p class="stars" aria-label="${r.rating} out of 5">${starText(r.rating)}</p><p>${esc(r.text)}</p><footer>${esc(r.author)}</footer></figure>`).join('')}</div>
+      <div class="rail quotes">${reviews.map((r) => `<figure class="quote"><p class="stars" aria-label="${r.rating} out of 5">${starText(r.rating)}</p><p>${esc(r.text)}</p>${reviewPics(r)}<footer>${esc(r.author)}</footer></figure>`).join('')}</div>
     </section>` : ''}
 
     ${show.business && ST().wholesale.on ? `<section class="band">
@@ -1162,6 +1186,59 @@
     return `<fieldset class="rate rate-rows"><legend>Tap a row to give your rating</legend>${raw.map((r) => `<label class="rrow"><input type="radio" name="rating" value="${r.k}"><span class="rr-stars" aria-hidden="true">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= r.k ? 'f' : ''}">${STAR}</i>`).join('')}</span><span class="rr-bar" aria-hidden="true"><i style="width:${r.p}%"></i></span><b>${r.p}%</b><span class="sr">${r.k} star${r.k === 1 ? '' : 's'}, given by ${r.c} customer${r.c === 1 ? '' : 's'}</span></label>`).join('')}<output class="rate-say" hidden></output></fieldset>`;
   }
 
+  /* ---------- review photos: up to 3, made small on the customer's phone, shown after the owner approves ---------- */
+  const RV_MAX = 3, RV_PATH = /^[0-9a-z]{12,40}\/[1-3]\.jpg$/;
+  const reviewShots = (r) => (Array.isArray(r.photos) ? r.photos : []).filter((x) => typeof x === 'string' && (RV_PATH.test(x) || (!BE && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x)))).slice(0, RV_MAX);
+  const shotUrl = (x, small) => (/^data:/.test(x) ? x : imgUrl((window.RELAXO_SUPABASE || {}).url + '/storage/v1/object/public/reviews/' + (small ? x.replace(/\.jpg$/, '-s.jpg') : x)));
+  const reviewPics = (r) => { const l = reviewShots(r); return l.length ? `<div class="rv-pics">${l.map((x, i) => `<button type="button" data-action="rv-photo" data-full="${esc(shotUrl(x))}" aria-label="Open photo ${i + 1} from ${esc(r.author)}"><img src="${esc(shotUrl(x, true))}" alt="" loading="lazy" decoding="async"></button>`).join('')}</div>` : ''; };
+  const canPhoto = () => !BE || serverV >= 10;
+  let rvPhotos = [];
+  const rvPicker = () => (canPhoto() ? `<div class="rv-add"><span class="rv-lab">Add photos <span class="muted">(optional, up to ${RV_MAX})</span></span><div class="rv-prev"></div></div>` : '');
+  function drawRvPhotos(f) {
+    const box = f && f.querySelector('.rv-prev'); if (!box) return;
+    box.innerHTML = rvPhotos.map((x, i) => `<span class="rv-one"><img src="${x.small}" alt="Your photo ${i + 1}"><button type="button" data-action="rv-drop" data-i="${i}" aria-label="Remove photo ${i + 1}">×</button></span>`).join('')
+      + (rvPhotos.length < RV_MAX ? `<label class="rv-plus"><input type="file" accept="image/*" multiple data-rv-files aria-label="Add photos to your review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.6-2.4h6.8L17 8h3v11H4z M12 16.4a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><span>Add</span></label>` : '');
+  }
+  const shrink = (img, max, q) => { const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k)); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q); };
+  async function addRvPhotos(input) {
+    const f = input.closest('form'); const files = [...input.files]; let bad = 0;
+    if (rvPhotos.length + files.length > RV_MAX) toast(`You can add up to ${RV_MAX} photos.`);
+    for (const file of files) {
+      if (rvPhotos.length >= RV_MAX) break;
+      const u = URL.createObjectURL(file);
+      try { const im = new Image(); im.src = u; await im.decode(); let big = shrink(im, 1200, 0.8); if (big.length > 680000) big = shrink(im, 1000, 0.6); rvPhotos.push({ big, small: shrink(im, 240, 0.78) }); } catch (e) { bad++; } finally { URL.revokeObjectURL(u); }
+    }
+    if (bad) toast('This photo could not be opened. Please use a JPG or PNG photo.');
+    drawRvPhotos(f);
+  }
+  async function sendRvPhotos() {
+    if (!rvPhotos.length || !canPhoto()) return [];
+    if (!BE) return rvPhotos.map((x) => x.big);
+    const a = new Uint8Array(10); crypto.getRandomValues(a); const id = Date.now().toString(36) + [...a].map((n) => (n % 36).toString(36)).join('');
+    const out = [];
+    for (let i = 0; i < rvPhotos.length; i++) { const n = `${id}/${i + 1}`; await Promise.all([BE.reviewPhoto(n + '.jpg', rvPhotos[i].big), BE.reviewPhoto(n + '-s.jpg', rvPhotos[i].small)]); out.push(n + '.jpg'); }
+    return out;
+  }
+  /* photo viewer */
+  let lb = null;
+  function openPhotos(list, el) {
+    closePhotos(); const d = document.createElement('div'); d.id = 'lightbox'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', 'Review photo');
+    d.innerHTML = `<div class="lb-bg" data-action="lb-close"></div><img alt="Customer photo"><button type="button" class="lb-x" data-action="lb-close" aria-label="Close">×</button>${list.length > 1 ? '<button type="button" class="lb-n p" data-action="lb-go" data-d="-1" aria-label="Previous photo">‹</button><button type="button" class="lb-n n" data-action="lb-go" data-d="1" aria-label="Next photo">›</button><span class="lb-c"></span>' : ''}`;
+    document.body.appendChild(d); document.body.classList.add('lb-on'); lb = { l: list.map((b) => b.dataset.full), i: 0, from: el }; showPhoto(list.indexOf(el)); d.querySelector('.lb-x').focus();
+    let x0 = null; d.addEventListener('touchstart', (e) => { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true }); d.addEventListener('touchend', (e) => { if (x0 === null || !lb) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 45) showPhoto(lb.i + (dx < 0 ? 1 : -1)); });
+  }
+  function showPhoto(i) { const d = document.getElementById('lightbox'); if (!d || !lb) return; lb.i = (i + lb.l.length) % lb.l.length; d.querySelector('img').src = lb.l[lb.i]; const c = d.querySelector('.lb-c'); if (c) c.textContent = `${lb.i + 1} / ${lb.l.length}`; }
+  function closePhotos() { const d = document.getElementById('lightbox'); if (d) d.remove(); document.body.classList.remove('lb-on'); if (lb && lb.from && lb.from.isConnected) lb.from.focus(); lb = null; }
+  window.addEventListener('hashchange', closePhotos);
+  document.addEventListener('keydown', (e) => { if (!lb) return; if (e.key === 'Escape') closePhotos(); else if (e.key === 'ArrowLeft') showPhoto(lb.i - 1); else if (e.key === 'ArrowRight') showPhoto(lb.i + 1); else if (e.key === 'Tab') { const b = [...document.querySelectorAll('#lightbox button')]; const k = b.indexOf(document.activeElement); e.preventDefault(); b[(k + (e.shiftKey ? -1 : 1) + b.length) % b.length].focus(); } });
+  document.addEventListener('change', (e) => { if (e.target.matches && e.target.matches('[data-rv-files]')) addRvPhotos(e.target); });
+
+  async function sendReview(rv) {
+    if (BE) await BE.submit('review', rv); else { state.reviews.push(rv); fireWebhook('review.created', { productId: rv.productId }); save(); }
+    rvPhotos = []; const y = window.scrollY; flash = ''; render(); window.scrollTo(0, y);
+    const box = document.querySelector('.rv-form form'); if (box) { box.insertAdjacentHTML('afterbegin', '<p class="notice" role="status">Thanks. Your review will show after the owner approves it.</p>'); box.scrollIntoView({ block: 'nearest' }); }
+  }
+
   function productPage(m) {
     const p = productBySlug(decodeURIComponent(m[1]));
     if (!p || p.hidden) return notFound('This product is not available right now.');
@@ -1177,7 +1254,7 @@
     };
     return `${crumbs([['#/', 'Home'], ['#/shop?cat=' + p.category, catName(p.category)]], '#/shop?cat=' + p.category)}
     <div class="pdp">
-      <div class="pdp-media"><div class="pdp-img">${productPic(p)}</div>${p.images && p.images.length > 1 ? `<div class="thumbs">${p.images.map((src, k) => `<button type="button" data-action="pdp-photo" data-src="${esc(src)}" aria-label="Photo ${k + 1}">${photo(src, p.name + ' photo ' + (k + 1))}</button>`).join('')}</div>` : ''}</div>
+      <div class="pdp-media"><div class="pdp-img">${productPic(p, null, PDP_SIZES)}</div>${p.images && p.images.length > 1 ? `<div class="thumbs">${p.images.map((src, k) => `<button type="button" data-action="pdp-photo" data-src="${esc(src)}" aria-label="Photo ${k + 1}">${photo(src, p.name + ' photo ' + (k + 1), '64px')}</button>`).join('')}</div>` : ''}</div>
       <div class="pdp-info">
         <h1>${esc(p.name)}</h1>
         ${reviews.length ? `<p class="muted small">★ ${(reviews.reduce((a, r) => a + r.rating, 0) / reviews.length).toFixed(1)} · ${reviews.length} review${reviews.length === 1 ? '' : 's'}</p>` : ''}
@@ -1201,11 +1278,12 @@
           ${ratingRows(reviews)}
           <label>Your name <input name="author" required autocomplete="name"></label>
           <label>Your review <textarea name="text" rows="3" required></textarea></label>
+          ${rvPicker()}
           <button class="btn">Submit review</button>
           <p class="small muted">Reviews appear after the owner approves them.</p>
         </form>
       </div>
-      ${reviews.length ? `<div class="rv-list">${reviews.map((r) => `<article class="review"><p class="stars" aria-label="${r.rating} out of 5">${starText(r.rating)}</p><p>${esc(r.text)}</p><p class="small muted">${esc(r.author)} · ${esc(r.at)}</p></article>`).join('')}</div>` : ''}
+      ${reviews.length ? `<div class="rv-list">${reviews.map((r) => `<article class="review"><p class="stars" aria-label="${r.rating} out of 5">${starText(r.rating)}</p><p>${esc(r.text)}</p>${reviewPics(r)}<p class="small muted">${esc(r.author)} · ${esc(r.at)}</p></article>`).join('')}</div>` : ''}
     </section>
     <script type="application/ld+json">${JSON.stringify(schema)}<\/script>`;
   }
@@ -1295,7 +1373,7 @@
   let areasLoading = null;
   function loadAreas() {
     if (window.BD_AREAS) return Promise.resolve();
-    if (!areasLoading) areasLoading = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/bd-areas.js?v=36'; sc.onload = res; sc.onerror = () => { areasLoading = null; sc.remove(); rej(new Error('areas')); }; document.head.appendChild(sc); });
+    if (!areasLoading) areasLoading = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/bd-areas.js?v=39'; sc.onload = res; sc.onerror = () => { areasLoading = null; sc.remove(); rej(new Error('areas')); }; document.head.appendChild(sc); });
     return areasLoading;
   }
   function geoIndex() {
@@ -1967,7 +2045,7 @@
     const box = document.querySelector('.lp-pick'); if (box) box.innerHTML = lpPick(L, p);
     const v = variantOf(p, lpc.vid);
     const pr = document.querySelector('.lp-price'); if (pr) { const x = lpPrices(L, p, v); pr.innerHTML = lpPriceHtml(x.unit, x.regular); }
-    const img = document.querySelector('.lp-hero-img'); if (img && v.image) img.innerHTML = photo(v.image, p.name);
+    const img = document.querySelector('.lp-hero-img'); if (img && v.image) img.innerHTML = photo(v.image, p.name, PDP_SIZES);
     const f = document.getElementById('checkout-form'); if (f) updateSummary(f);
   }
   function landingPage(m) {
@@ -1997,7 +2075,7 @@
     const off = regular ? Math.round((1 - unit / regular) * 100) : 0;
     const stock = stockOf(p);
     const imgs = (L.images && L.images.length ? L.images : p.images || []).filter(Boolean);
-    const heroImg = imgs[0] ? photo(imgs[0], p.name) : productPic(p, v.hex);
+    const heroImg = imgs[0] ? photo(imgs[0], p.name, PDP_SIZES) : productPic(p, v.hex);
     const end = lpCountEnd(L);
     const ph = state.site.phone || '';
     const reviewsText = (L.testimonials || []).filter((r) => r && r.text);
@@ -2143,6 +2221,7 @@
 
   /* ---------- rendering and events ---------- */
   function render() {
+    document.documentElement.classList.remove('deep');
     if (/access_token=|type=recovery|error_description=/.test(location.hash)) { const a = $('#app'); if (a) a.innerHTML = '<p class="loading">Signing you in…</p>'; return; }
     const h = location.hash || (ADMIN_PAGE ? '#/admin' : '#/');
     if (!ADMIN_PAGE && h.indexOf('#/admin') === 0) { location.replace('/admin' + h); return; } // old admin links still work
@@ -2194,6 +2273,7 @@
       bag.innerHTML = `<a href="#/shop"${on('#/shop')}>${ICON.shop}<span>Shop</span></a><a href="#/wishlist"${on('#/wishlist')}>${ICON.heart}<span>Saved</span></a><a href="#/cart"${on('#/cart')}>${ICON.bag}<b>${n}</b><span>Cart</span></a><a href="#/account"${on('#/account')}>${ICON.user}<span>Account</span></a>`;
     }
     visit.page();
+    if (/^#\/product\//.test(h)) { const pid = (document.querySelector('[data-form="review"]') || { dataset: {} }).dataset.pid; if (pid !== rvPhotos.pid) { rvPhotos = []; rvPhotos.pid = pid; } drawRvPhotos(document.querySelector('[data-form="review"]')); }
     startSlider();
     startStrip();
     renderChat();
@@ -2203,6 +2283,16 @@
   }
 
   const ACTIONS = {
+    'home-tab'(el) { // only the products under the tabs change; the page stays where it is
+      homeTab = el.dataset.tab === 'popular' ? 'popular' : 'new';
+      document.querySelectorAll('[data-action="home-tab"]').forEach((b) => { const on = b.dataset.tab === homeTab; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+      const box = document.getElementById('home-list'); if (!box) return;
+      const y = window.scrollY; box.style.minHeight = box.offsetHeight + 'px'; box.innerHTML = grid(homeTab === 'popular' ? popularProducts() : newArrivals()); box.setAttribute('aria-labelledby', 'tab-' + homeTab);
+      box.style.minHeight = ''; window.scrollTo(0, y);
+    },
+    'rv-photo'(el) { openPhotos([...el.parentElement.querySelectorAll('[data-action="rv-photo"]')], el); },
+    'rv-drop'(el) { rvPhotos.splice(Number(el.dataset.i), 1); drawRvPhotos(el.closest('form')); },
+    'lb-close'() { closePhotos(); }, 'lb-go'(el) { showPhoto(lb.i + Number(el.dataset.d)); },
     'login-by'(el) { loginBy = el.dataset.by; render(); },
     'pw-toggle'(el) { const i = el.parentElement.querySelector('input'); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; el.textContent = show ? 'Hide' : 'Show'; el.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); },
     'policy-jump'(el) { const t = document.getElementById(el.dataset.to); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
@@ -2295,7 +2385,7 @@
       lpc.qty = Math.max(1, next); lpRefresh();
     },
     'lp-go'() { const o = document.getElementById('lp-order'); if (o) { o.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(() => { const i = o.querySelector('input[name=name]'); if (i) i.focus({ preventScroll: true }); }, 500); } },
-    'pdp-photo'(el) { const box = document.querySelector('.pdp-img'); if (box) box.innerHTML = photo(el.dataset.src, 'Product photo'); },
+    'pdp-photo'(el) { const box = document.querySelector('.pdp-img'); if (box) box.innerHTML = photo(el.dataset.src, 'Product photo', PDP_SIZES); },
   };
 
   const FORMS = {
@@ -2366,12 +2456,9 @@
       if (!fd.get('rating')) return toast('Tap a star row to give your rating.');
       if (!author || !text) return toast('Add your name and review text.');
       const rv = { id: 'R' + Date.now().toString(36), productId: f.dataset.pid, author, rating: parseInt(fd.get('rating'), 10) || 5, text, status: 'pending', at: today() };
-      if (BE) { BE.submit('review', rv).then(() => { flash = '<p class="notice">Thanks. Your review will show after the owner approves it.</p>'; render(); }).catch((e) => toast(e.message)); return; }
-      state.reviews.push(rv);
-      fireWebhook('review.created', { productId: f.dataset.pid });
-      save();
-      flash = '<p class="notice">Thanks. Your review will show after the owner approves it.</p>';
-      render();
+      const btn = f.querySelector('.btn'); if (btn.disabled) return undefined; btn.disabled = true; btn.textContent = rvPhotos.length ? 'Sending photos…' : 'Sending…';
+      sendRvPhotos().then((ph) => { if (ph.length) rv.photos = ph; }).then(() => sendReview(rv)).catch((e) => { btn.disabled = false; btn.textContent = 'Submit review'; toast(e.message); });
+      return undefined;
     },
     async track(f) {
       const fd = new FormData(f);
@@ -2596,7 +2683,7 @@
     DEFAULT_SLIDES, defaultSite, art,
     money, esc, today, track, save, render, toast, replaceState, reset: () => replaceState(R.seed()),
     productById, stockOf, vPrice, vWas, priceSpan, itemInfo, itemOpts, computeTotals, queueEmail, fireWebhook, isBusiness, returnPolicyDraft, defaultSettings,
-    shopProducts, bestSellers,
+    shopProducts, bestSellers, newArrivals, popularProducts, imgUrl, smallUrl, reviewShots, shotUrl,
     FT, FEATURE_DEFAULTS, LP_SECTIONS, landingBySlug, get serverV() { return serverV; },
     BE, storeImage: (src, folder) => (BE && BE.role ? BE.storeImage(src, folder) : Promise.resolve(src)),
     setState: (s) => { state = s; },
@@ -2612,11 +2699,15 @@
     captureSource();
     if (BE) {
       // Show the shop at once from what this phone saved last time; refresh from the server in the background.
+      let inline = null; // the shop data that came inside the page itself (functions/index.js)
+      try { const t = document.getElementById('shop-data'); if (t) inline = JSON.parse(t.textContent); } catch (e) { inline = null; }
+      if (inline && inline.products) { BE.usePublic(state, inline); migrate(state); } else inline = null;
       const cached = !!state.fromServer && (location.hash || '').indexOf('#/admin') !== 0;
       if (cached) { render(); bootShown = true; } else skeleton();
       try { serverV = Number(localStorage.getItem('relaxo-serverv')) || 0; } catch (e) { serverV = 0; }
       if (BE.version) BE.version().then((v) => { serverV = v; try { localStorage.setItem('relaxo-serverv', String(v)); } catch (e) { /* ignore */ } }).catch(() => {});
       const before = cached ? JSON.stringify([state.products, state.site, state.categories, state.settings, state.landings, state.coupons]) : '';
+      if (inline && /^(#\/?(\?.*)?)?$/.test(location.hash)) await new Promise((r) => afterLoad(r, 1500));
       try { await BE.loadPublic(state); } catch (e) { console.warn('Could not load the shop data', e); }
       migrate(state);
       try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
@@ -2654,6 +2745,8 @@
   let bootShown = false;
   /* First visit only: the page frame with soft grey blocks while the shop data arrives (never the sample products). */
   function skeleton() {
+    if (!document.documentElement.classList.contains('deep') && document.querySelector('#header .head') && !ADMIN_PAGE) return; // home: the page already shows its first screen
+    document.documentElement.classList.remove('deep');
     if ((location.hash || '').indexOf('#/admin') === 0) { $('#app').innerHTML = '<p class="loading">Loading…</p>'; return; }
     $('#header').innerHTML = `<div class="sk-head"><span class="sk sk-ico"></span><img src="/logo-wide.png" alt="Relaxo Bean Bag" width="120" height="94"><span class="sk sk-ico"></span></div>`;
     $('#app').innerHTML = `<div class="sk sk-hero"></div><div class="sk sk-line w40"></div><div class="sk-row">${'<div class="sk sk-tile"></div>'.repeat(4)}</div><div class="sk sk-line w40"></div><div class="sk-grid">${'<div><div class="sk sk-card"></div><div class="sk sk-line"></div><div class="sk sk-line w60"></div></div>'.repeat(4)}</div>`;

@@ -3,20 +3,18 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script>if (/^#\/admin/.test(location.hash)) location.replace('/admin' + location.hash);</script>
+<script>if (/^#\/admin/.test(location.hash)) location.replace('/admin' + location.hash);
+if (/^#\/[a-z]/.test(location.hash)) document.documentElement.className = 'deep';</script>
 <title>Relaxo Bean Bag</title>
 <meta name="description" content="Relaxo Bean Bag: bean bags, covers, refills and bundles in Bangladesh.">
 <meta name="theme-color" content="#FBF6F0">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icons/mark.png" type="image/png">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
-<link rel="preconnect" href="https://hnjbirlzgmnefpuxrlan.supabase.co" crossorigin>
-<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&family=Hind+Siliguri:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/styles.css?v=38">
-<script>
+<link rel="preload" href="/fonts/poppins-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/poppins-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css?v=39">
+<script id="early">
 /* Start loading the shop data straight away, while the other files download. */
 (function () {
   if (location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;
@@ -27,17 +25,16 @@
 </head>
 <body>
 <a class="skip" href="#app">Skip to content</a>
-<header id="header"></header>
+<header id="header"><header class="head"><div class="head-row"><button class="icon-btn menu-btn" type="button" data-action="menu" aria-expanded="false" aria-controls="menu"><span class="bars" aria-hidden="true"></span><span>Menu</span></button><a class="brand" href="#/" aria-label="Relaxo Bean Bag home"><img src="/logo-wide.png" alt="Relaxo Bean Bag" width="480" height="374"></a><form class="search" data-form="header-search" role="search"><label class="sr" for="q-head">Search products</label><input id="q-head" name="q" type="search" placeholder="Search for products"><button type="submit" aria-label="Search"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16.5 16.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></form><div class="tools"><a class="hide-sm" href="#/wishlist" aria-label="Saved items"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 20s-7-4.4-9-8.6C1.6 8.4 3.4 5 6.8 5c2 0 3.4 1.1 5.2 3 1.8-1.9 3.2-3 5.2-3 3.4 0 5.2 3.4 3.8 6.4C19 15.6 12 20 12 20Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><b>0</b></a><a class="hide-sm" href="#/account" aria-label="Account"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></a><a class="bag" href="#/cart" aria-label="Bag: 0"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 8h14l-1 12H6L5 8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8V6a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><b>0</b></a></div></div></header></header>
 <main id="app"></main>
 <footer id="footer"></footer>
 <nav id="bag" class="bottom-nav" aria-label="Quick links"></nav>
 <div id="chat"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script defer src="/supabase-config.js?v=38"></script>
-<script defer src="/backend.js?v=38"></script>
-<script defer src="/bd-geo.js?v=38"></script>
-<script defer src="/data.js?v=38"></script>
-<script defer src="/app.js?v=38"></script>
+<script defer src="/supabase-config.js?v=39"></script>
+<script defer src="/backend.js?v=39"></script>
+<script defer src="/bd-geo.js?v=39"></script>
+<script defer src="/data.js?v=39"></script>
+<script defer src="/app.js?v=39"></script>
 </body>
 </html>

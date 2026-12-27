@@ -18,7 +18,7 @@
 
   const GROUPS = [
     ['Orders and payments', [['dashboard', 'Home'], ['orders', 'Orders'], ['analytics', 'Visitor report'], ['payments', 'Payment verification'], ['returns', 'Returns'], ['pos', 'Shop counter (POS)']]],
-    ['Products', [['products', 'Products'], ['best', 'Best sellers'], ['bulk', 'Bulk upload'], ['categories', 'Categories'], ['coupons', 'Coupons'], ['giftcards', 'Gift cards']]],
+    ['Products', [['products', 'Products'], ['best', 'Best Selling Products'], ['arrivals', 'New arrivals'], ['popular', 'Popular products'], ['bulk', 'Bulk upload'], ['categories', 'Categories'], ['coupons', 'Coupons'], ['giftcards', 'Gift cards']]],
     ['Customers', [['customers', 'Customers'], ['support', 'Live chat'], ['inbox', 'Messages and requests'], ['reviews', 'Reviews and business']]],
     ['Website and setup', [['editor', 'Easy editor'], ['settings', 'Store settings'], ['alerts', 'Alerts and auto payments']]],
     ['Advanced', [['import', 'Import and export'], ['po', 'Purchase orders'], ['email', 'Email and webhooks'], ['reports', 'Reports'], ['backup', 'Backup'], ['ai', 'AI tools (demo)'], ['staff', 'Staff and integrations'], ['seo', 'SEO and sitemap']]],
@@ -48,7 +48,7 @@
   const PERMS = {
     Owner: ALL,
     Manager: ALL.filter((t) => t !== 'staff' && t !== 'backup'),
-    Inventory: ['dashboard', 'orders', 'products', 'best', 'bulk', 'categories', 'import', 'po', 'pos'],
+    Inventory: ['dashboard', 'orders', 'products', 'best', 'arrivals', 'popular', 'bulk', 'categories', 'import', 'po', 'pos'],
     Support: ['dashboard', 'orders', 'payments', 'returns', 'reviews', 'support', 'inbox', 'customers', 'drafts'],
   };
   const COLOR_PRESETS = [['Navy', '#1D2B4F'], ['Sand', '#D9C8A9'], ['Forest', '#3E6B5C'], ['Charcoal', '#3A3D45'], ['Mustard', '#E0A030'], ['Black', '#1A1A1A'], ['Brown', '#7A4E3A'], ['Grey', '#9AA0A6'], ['Red', '#B5462F'], ['Blue', '#2F5DA8'], ['Cream', '#EFE6D2'], ['Orange', '#E57A2E'], ['Purple', '#6B4C9A'], ['Green', '#4F8A3C']]
@@ -71,7 +71,7 @@
           const c = document.createElement('canvas');
           c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
           c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          resolve(c.toDataURL('image/jpeg', 0.78));
+          resolve(c.toDataURL('image/jpeg', 0.92));
         };
         img.src = r.result;
       };
@@ -85,7 +85,7 @@
     if (cur && !opts.some((o) => o[0] === cur)) opts.push([cur, cur]);
     return opts.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`).join('');
   };
-  const pic = (p) => (p.images && p.images.length ? `<img src="${esc(p.images[0])}" alt="">` : RL.art(p.category === 'covers' ? 'cover' : p.category === 'refills' ? 'refill' : p.category === 'bundles' ? 'bundle' : p.category === 'accessories' ? 'accessory' : (p.tags[0] || 'classic'), (p.variants[0] || {}).hex || '#1D2B4F', { label: p.name }));
+  const pic = (p) => (p.images && p.images.length ? `<img src="${esc(RL.smallUrl(p.images[0]))}" alt="" loading="lazy">` : RL.art(p.category === 'covers' ? 'cover' : p.category === 'refills' ? 'refill' : p.category === 'bundles' ? 'bundle' : p.category === 'accessories' ? 'accessory' : (p.tags[0] || 'classic'), (p.variants[0] || {}).hex || '#1D2B4F', { label: p.name }));
   const unreadFor = (sid) => {
     const seen = (S().chatMeta[sid] || {}).seen || '';
     return S().chat.filter((m) => m.sessionId === sid && m.from === 'customer' && m.at > seen).length;
@@ -349,7 +349,7 @@ Sample refill, refills, 390, 25</textarea></label>
       <table><thead><tr><th scope="col">Product</th><th scope="col">Review</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
       <tbody>${S().reviews.map((r) => {
         const p = RL.productById(r.productId);
-        return `<tr><td>${esc(p ? p.name : r.productId)}</td><td>${starsText(r.rating)} ${esc(r.text)}<br><span class="small muted">${esc(r.author)} · ${esc(r.at)}</span></td><td>${esc(r.status)}</td>
+        return `<tr><td>${esc(p ? p.name : r.productId)}</td><td>${starsText(r.rating)} ${esc(r.text)}${RL.reviewShots(r).length ? `<span class="rv-pics">${RL.reviewShots(r).map((x, i) => `<button type="button" data-action="rv-photo" data-full="${esc(RL.shotUrl(x))}" aria-label="Open photo ${i + 1}"><img src="${esc(RL.shotUrl(x, true))}" alt="" loading="lazy"></button>`).join('')}</span>` : ''}<br><span class="small muted">${esc(r.author)} · ${esc(r.at)}</span></td><td>${esc(r.status)}</td>
           <td>${r.status === 'pending' ? `<button class="btn small" data-a="review" data-id="${r.id}" data-status="approved">Approve</button> <button class="btn ghost small" data-a="review" data-id="${r.id}" data-status="rejected">Reject</button>` : ''}</td></tr>`;
       }).join('')}</tbody></table>
       <h2>Business accounts</h2>${b2b}`;
@@ -462,16 +462,22 @@ Sample refill, refills, 390, 25</textarea></label>
     downloadFile(`relaxo-visitors-${rep.from}-to-${rep.to}.csv`, 'text/csv', '\ufeff' + L.join('\n'));
   }
 
-  /* ---------- best sellers: chosen and ordered by hand ---------- */
-  const bestAll = () => S().products.filter((p) => p.bestSeller).sort((a, b) => (a.bestRank || 999) - (b.bestRank || 999));
-  function bestSave(l) { l.forEach((p, i) => { p.bestRank = i + 1; }); if (RL.save()) RL.render(); }
-  function bestView() {
-    const l = bestAll(), rest = S().products.filter((p) => !p.bestSeller);
+  /* ---------- homepage lists: chosen and ordered by hand ---------- */
+  const HL = {
+    best: { flag: 'bestSeller', rank: 'bestRank', name: 'Best Selling Products', note: 'You decide what the homepage shows under Best Selling Products, and in which order. These products also get the HOT tag.', none: 'No products chosen, so the homepage hides this section. Add some below.' },
+    arrivals: { flag: 'newPick', rank: 'newRank', name: 'New arrivals', note: 'You decide what the homepage shows in the New arrivals tab, and in which order. It shows up to 12.', none: 'Nothing chosen, so the store shows your 8 newest products by itself. Add products below to choose them yourself.' },
+    popular: { flag: 'popPick', rank: 'popRank', name: 'Popular products', note: 'You decide what the homepage shows in the Popular products tab, and in which order. It shows up to 12.', none: 'Nothing chosen, so the store fills this tab by itself. Add products below to choose them yourself.' },
+  };
+  const hlAll = (k) => S().products.filter((p) => p[HL[k].flag]).sort((a, b) => (a[HL[k].rank] || 999) - (b[HL[k].rank] || 999));
+  function hlSave(k, l) { l.forEach((p, i) => { p[HL[k].rank] = i + 1; }); if (RL.save()) RL.render(); }
+  function hlView(k) {
+    const c = HL[k], l = hlAll(k), rest = S().products.filter((p) => !p[c.flag]);
     const row = (p, r) => `<li class="${p.hidden ? 'is-hidden' : ''}"><span class="pthumb">${pic(p)}</span><div class="pinfo"><strong>${esc(p.name)}${p.hidden ? ' <span class="hidtag">Hidden</span>' : ''}</strong><span class="small muted">${money(RL.priceSpan(p).min)}</span></div><div class="pact">${r}</div></li>`;
-    return `<h1>Best sellers</h1><p class="help">You decide what the homepage shows under Best sellers, and in which order. These products also get the HOT tag. Changes save by themselves.</p>
+    const mv = (p, i, d) => `<button class="btn ghost small" data-a="hl-move" data-k="${k}" data-id="${p.id}" data-d="${d}" ${(d < 0 ? i : i < l.length - 1) ? '' : 'disabled'} aria-label="Move ${esc(p.name)} ${d < 0 ? 'up' : 'down'}">${d < 0 ? '↑' : '↓'}</button>`;
+    return `<h1>${c.name}</h1><p class="help">${c.note} Changes save by themselves.</p>
       <h2>On the homepage <span class="muted">${l.length}</span></h2>
-      ${l.length ? `<ul class="plist best">${l.map((p, i) => row(p, `<button class="btn ghost small" data-a="best-move" data-id="${p.id}" data-d="-1" ${i ? '' : 'disabled'} aria-label="Move ${esc(p.name)} up">↑</button><button class="btn ghost small" data-a="best-move" data-id="${p.id}" data-d="1" ${i < l.length - 1 ? '' : 'disabled'} aria-label="Move ${esc(p.name)} down">↓</button><button class="btn ghost small danger" data-a="best-off" data-id="${p.id}">Remove</button>`)).join('')}</ul>` : '<p class="notice">No best sellers chosen, so the homepage hides this section. Add some below.</p>'}
-      ${rest.length ? `<h2>Add more</h2><ul class="plist best">${rest.map((p) => row(p, `<button class="btn small" data-a="best-on" data-id="${p.id}">Add</button>`)).join('')}</ul>` : ''}`;
+      ${l.length ? `<ul class="plist best">${l.map((p, i) => row(p, `${mv(p, i, -1)}${mv(p, i, 1)}<button class="btn ghost small danger" data-a="hl-off" data-k="${k}" data-id="${p.id}">Remove</button>`)).join('')}</ul>` : `<p class="notice">${c.none}</p>`}
+      ${rest.length ? `<h2>Add more</h2><ul class="plist best">${rest.map((p) => row(p, `<button class="btn small" data-a="hl-on" data-k="${k}" data-id="${p.id}">Add</button>`)).join('')}</ul>` : ''}`;
   }
 
   function emailView() {
@@ -497,9 +503,25 @@ Sample refill, refills, 390, 25</textarea></label>
       <p class="muted">Exports are generated in this browser from the demo data.</p>`;
   }
 
+  /* photos added before v39 have no small copy: make light copies once, the shop data then points to them */
+  const oldPhotos = () => { const t = JSON.stringify([S().products, S().categories, S().site, S().landings]); return [...new Set(t.match(/https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/media\/(products|categories|posters|landing)\/[A-Za-z0-9_-]+\.(jpg|jpeg|png)/g) || [])]; };
+  async function lightenPhotos(el) {
+    const l = oldPhotos(); if (!l.length || !(RL.BE && RL.BE.role)) return; el.disabled = true; const map = {}; let n = 0;
+    for (const u of l) {
+      el.textContent = `Working… ${++n} of ${l.length}`;
+      try {
+        const b = await (await fetch(u)).blob(); const d = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); });
+        map[u] = await RL.storeImage(d, u.split('/media/')[1].split('/')[0]);
+      } catch (e) { console.warn('photo skipped', u, e); }
+    }
+    const swap = (v) => (typeof v === 'string' ? map[v] || v : Array.isArray(v) ? v.map(swap) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x)])) : v);
+    ['products', 'categories', 'site', 'landings'].forEach((k) => { if (S()[k]) S()[k] = swap(S()[k]); });
+    RL.save(); flashAdmin = `<p class="notice">${Object.keys(map).length} of ${l.length} photos are now light.</p>`; RL.render();
+  }
   function backupView() {
     return `<h1>Backup and migration</h1>
       <p><button class="btn small" data-a="backup">Download backup (JSON)</button></p>
+      ${RL.BE && RL.BE.role && oldPhotos().length ? `<h2>Make old photos light</h2><p class="help">${oldPhotos().length} photos were added before the store learned to make small copies. This makes the pages open faster. The photos look the same.</p><p><button class="btn small" data-a="light-photos">Make photos light</button></p>` : ''}
       <form class="stack" data-aform="restore-form">
         <label>Restore from a backup file <input type="file" accept="application/json,.json" data-a-change="restore-file"></label>
       </form>
@@ -596,7 +618,7 @@ Sample refill, refills, 390, 25</textarea></label>
       <section class="acard"><h2>Homepage sections</h2>
         <form class="stack" data-aform="site-show">
           <p class="help">Untick a section to hide it from the homepage.</p>
-          ${[['categories', 'Top visited categories'], ['best', 'Best selling products'], ['all', 'All products (with tabs)'], ['trust', 'Customer reviews'], ['business', 'Business accounts banner']].map(([k, l]) => `<label class="check"><input type="checkbox" name="${k}" ${sh[k] ? 'checked' : ''}> ${l}</label>`).join('')}
+          ${[['categories', 'Top visited categories'], ['best', 'Best Selling Products'], ['all', 'All products (with tabs)'], ['trust', 'Customer reviews'], ['business', 'Business accounts banner']].map(([k, l]) => `<label class="check"><input type="checkbox" name="${k}" ${sh[k] ? 'checked' : ''}> ${l}</label>`).join('')}
           <button class="btn small">Save sections</button>
         </form>
       </section>
@@ -772,7 +794,7 @@ Sample refill, refills, 390, 25</textarea></label>
           <p class="help">Just type, one item on each line. A line like "Weight: 5 kg" becomes a neat table row. Leave a box empty to hide that part.</p>
         </section>
         <section class="acard"><h2>6. On the store</h2>
-          <label class="check"><input type="checkbox" name="bestSeller" ${p && p.bestSeller ? 'checked' : ''}> Best seller: show it in Best sellers on the homepage, with the HOT tag</label>
+          <label class="check"><input type="checkbox" name="bestSeller" ${p && p.bestSeller ? 'checked' : ''}> Show it in Best Selling Products on the homepage, with the HOT tag</label>
           <label class="check"><input type="checkbox" name="hidden" ${p && p.hidden ? 'checked' : ''}> Hide this product from the store</label>
         </section>
         <div id="pform-errors" class="notice bad" hidden tabindex="-1"></div>
@@ -1225,7 +1247,7 @@ Sample refill, refills, 390, 25</textarea></label>
     inbox: inboxView, password: passwordView, bulk: bulkView,
     editor, settings: settingsView, payments: paymentsView, categories: categoriesView,
     dashboard, orders, products, import: importView, coupons, reviews, returns: returnsView, support,
-    po: purchasing, pos: posView, giftcards: giftcardsView, analytics, best: bestView, email: emailView, reports: reportsView,
+    po: purchasing, pos: posView, giftcards: giftcardsView, analytics, best: () => hlView('best'), arrivals: () => hlView('arrivals'), popular: () => hlView('popular'), email: emailView, reports: reportsView,
     backup: backupView, ai: aiView, staff: staffView, seo: seoView,
   };
 
@@ -1390,9 +1412,10 @@ Sample refill, refills, 390, 25</textarea></label>
       RL.save(); flashAdmin = `<p class="notice">"${esc(p.name)}" deleted.</p>`; RL.render();
     },
     'product-hide'(el) { const p = S().products.find((x) => x.id === el.dataset.id); if (!p) return; p.hidden = !p.hidden; if (!RL.save()) return; RL.toast(p.hidden ? `"${p.name}" is hidden from the store.` : `"${p.name}" is on the store again.`); RL.render(); },
-    'best-move'(el) { const l = bestAll(); const i = l.findIndex((p) => p.id === el.dataset.id), j = i + Number(el.dataset.d); if (i < 0 || j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; bestSave(l); },
-    'best-off'(el) { const p = S().products.find((x) => x.id === el.dataset.id); if (p) { p.bestSeller = false; p.bestRank = null; bestSave(bestAll()); } },
-    'best-on'(el) { const p = S().products.find((x) => x.id === el.dataset.id); if (p) { const l = bestAll(); p.bestSeller = true; bestSave([...l, p]); } },
+    'hl-move'(el) { const k = el.dataset.k, l = hlAll(k); const i = l.findIndex((p) => p.id === el.dataset.id), j = i + Number(el.dataset.d); if (i < 0 || j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; hlSave(k, l); },
+    'hl-off'(el) { const k = el.dataset.k, p = S().products.find((x) => x.id === el.dataset.id); if (p) { p[HL[k].flag] = false; p[HL[k].rank] = null; hlSave(k, hlAll(k)); } },
+    'hl-on'(el) { const k = el.dataset.k, p = S().products.find((x) => x.id === el.dataset.id); if (p) { const l = hlAll(k); p[HL[k].flag] = true; hlSave(k, [...l, p]); } },
+    'light-photos'(el) { lightenPhotos(el); },
     'rep-range'(el) { repSet(el.dataset.k); },
     'rep-go'() { const a = document.getElementById('rep-from').value, b = document.getElementById('rep-to').value; if (!a || !b || a > b) return RL.toast('Choose a start date and an end date.'); rep = { k: 'own', from: a, to: b, data: null }; RL.render(); },
     'rep-again'() { rep.data = null; rep.err = ''; RL.render(); },
@@ -1456,6 +1479,7 @@ Sample refill, refills, 390, 25</textarea></label>
       const r = S().reviews.find((x) => x.id === el.dataset.id);
       if (!r) return;
       r.status = el.dataset.status;
+      if (r.status === 'rejected' && RL.BE && RL.BE.dropReviewPhotos) RL.BE.dropReviewPhotos(RL.reviewShots(r)).catch(() => {}); // rejected photos are deleted
       RL.save();
       flashAdmin = `<p class="notice">Review ${esc(r.status)}.</p>`;
       RL.render();

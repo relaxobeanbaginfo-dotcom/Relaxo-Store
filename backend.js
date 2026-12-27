@@ -6,15 +6,37 @@
    the browser-only demo. */
 (function () {
   const cfg = window.RELAXO_SUPABASE;
-  const lib = window.supabase;
   // The browser-only demo runs only from a local file or on this computer (localhost), never on the real site.
   const local = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
   let demoFlag = false;
   try { demoFlag = local && (/[?&]demo\b/.test(location.search) || localStorage.getItem('relaxo-demo') === '1'); } catch (e) { /* ignore */ }
-  const active = !!(cfg && lib && lib.createClient && location.protocol !== 'file:' && !demoFlag);
+  const active = !!(cfg && location.protocol !== 'file:' && !demoFlag);
   if (!active) { window.RELAXO_BE = { active: false, offline: !local }; return; }
 
-  const sb = lib.createClient(cfg.url, cfg.publishableKey, { auth: { persistSession: true, autoRefreshToken: true } });
+  /* The database library (110 KB) is only needed for orders, chat and sign-in, so the store loads it when it is
+     first used. Until then `sb` remembers the call and runs it once the library is here. The admin loads it at once. */
+  let real = null; let coming = null;
+  const start = () => { if (!real) { real = window.supabase.createClient(cfg.url, cfg.publishableKey, { auth: { persistSession: true, autoRefreshToken: true } }); real.auth.onAuthStateChange(onAuth); } return real; };
+  const need = () => {
+    if (real || window.supabase) return Promise.resolve(start());
+    if (!coming) coming = new Promise((ok, no) => { const t = document.createElement('script'); t.src = '/vendor/supabase-2.45.4.js'; t.onload = () => ok(start()); t.onerror = () => { coming = null; t.remove(); no(new Error('Could not connect. Please check your internet and try again.')); }; document.head.appendChild(t); });
+    return coming;
+  };
+  const later = (steps) => new Proxy(function () {}, {
+    get: (_, k) => {
+      if (k === 'then') { const run = need().then((c) => { let on = null, cur = c; for (const s of steps) { if (s.args) cur = cur.apply(on, s.args); else { on = cur; cur = cur[s.key]; } } return cur; }); return run.then.bind(run); }
+      return typeof k === 'symbol' ? undefined : later([...steps, { key: k }]);
+    },
+    apply: (_, __, args) => later([...steps, { args }]),
+  });
+  const sb = new Proxy({}, { get: (_, k) => { if (!real) return typeof k === 'symbol' || k === 'then' ? undefined : later([{ key: k }]); const v = real[k]; return typeof v === 'function' ? v.bind(real) : v; } });
+  const hdr = { apikey: cfg.publishableKey, Authorization: 'Bearer ' + cfg.publishableKey };
+  const signedIn = () => { try { return Object.keys(localStorage).some((k) => /^sb-.*-auth-token/.test(k)); } catch (e) { return true; } };
+  if (window.supabase) setTimeout(start, 0);
+  else {
+    if (/access_token=|type=recovery|error_description=/.test(location.hash) || /[?&](admin=1|code=)/.test(location.search)) setTimeout(need, 0);
+    ['pointerdown', 'keydown'].forEach((n) => window.addEventListener(n, () => need().catch(() => {}), { once: true, passive: true })); // ready before it is needed
+  }
 
   /* What lives where. */
   const PUBLIC_KEYS = ['products', 'categories', 'site', 'settings', 'coupons', 'pickupPoints', 'landings'];
@@ -86,15 +108,7 @@
   }
 
   /* ---------- reading ---------- */
-  BE.loadPublic = async function (state) {
-    let data = null; let error = null;
-    // index.html starts this request before the scripts download, so the shop data is usually here already
-    const early = window.RELAXO_PUB; window.RELAXO_PUB = null;
-    if (early) { try { const rows = await early; data = Array.isArray(rows) && rows[0] ? rows[0] : null; if (!data) throw new Error('empty'); } catch (e) { data = null; } }
-    if (!data) ({ data, error } = await sb.from('store_docs').select('data').eq('key', 'public').maybeSingle());
-    if (error) throw error;
-    if (!data || !data.data || !data.data.products) return false;
-    const d = data.data;
+  BE.usePublic = function (state, d) {
     PUBLIC_KEYS.forEach((k) => { if (d[k] !== undefined) state[k] = d[k]; });
     const pending = (state.reviews || []).filter((r) => r.status !== 'approved' && r.subId);
     state.reviews = (d.reviews || []).concat(pending);
@@ -102,10 +116,25 @@
     state.fromServer = true;
     BE.lastPublic = json(publicDoc(state));
     BE.stockBase = stockMap(state.products);
+  };
+  BE.loadPublic = async function (state) {
+    let data = null; let error = null;
+    // index.html starts this request before the scripts download, so the shop data is usually here already
+    const early = window.RELAXO_PUB; window.RELAXO_PUB = null;
+    if (early) { try { const rows = await early; data = Array.isArray(rows) && rows[0] ? rows[0] : null; if (!data) throw new Error('empty'); } catch (e) { data = null; } }
+    if (!data) {
+      const r = await fetch(cfg.url + '/rest/v1/store_docs?select=data&key=eq.public', { headers: hdr });
+      if (!r.ok) error = new Error('Shop data: ' + r.status); else { const rows = await r.json(); data = rows[0] || null; }
+    }
+    if (error) throw error;
+    if (!data || !data.data || !data.data.products) return false;
+    const d = data.data;
+    BE.usePublic(state, d);
     return true;
   };
 
   BE.restoreSession = async function (state) {
+    if (!real && !window.supabase && !signedIn()) return null; // a normal visitor: nothing to restore
     const { data } = await sb.auth.getSession();
     if (!data || !data.session) return null;
     return BE.loadStaff(state);
@@ -407,6 +436,12 @@
     if (error) return null;
     return data;
   };
+  BE.reviewPhoto = async (path, dataUrl) => { // customers may only add photos to the "reviews" folder (v10_review_photos.sql)
+    const blob = await (await fetch(dataUrl)).blob();
+    const r = await fetch(cfg.url + '/storage/v1/object/reviews/' + path, { method: 'POST', headers: Object.assign({ 'Content-Type': 'image/jpeg', 'cache-control': 'max-age=31536000' }, hdr), body: blob });
+    if (!r.ok) throw new Error('The photos could not be sent. Try again, or remove them and send your review.');
+  };
+  BE.dropReviewPhotos = async (list) => { const all = []; (list || []).forEach((x) => all.push(x, x.replace(/\.jpg$/, '-s.jpg'))); if (all.length) await sb.storage.from('reviews').remove(all); };
   BE.submit = async (kind, data) => {
     const { error } = await sb.rpc('submit_form', { p_kind: kind, p_data: data });
     if (error) throw new Error(errText(error));
@@ -426,7 +461,7 @@
   };
 
   /* ---------- v6: ad landing pages, incomplete checkouts, Facebook, Steadfast ---------- */
-  BE.version = async () => { const { data, error } = await sb.rpc('relaxo_version'); return error ? 0 : Number(data) || 0; };
+  BE.version = async () => { const r = await fetch(cfg.url + '/rest/v1/rpc/relaxo_version', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, hdr), body: '{}' }); return r.ok ? Number(await r.json()) || 0 : 0; };
   BE.saveDraft = async (session, phone, name, data) => { const { error } = await sb.rpc('save_draft', { p_session: session, p_phone: phone, p_name: name, p_data: data }); if (error) throw new Error(errText(error)); };
   BE.visitPing = (p, leaving) => { try { const c = window.RELAXO_SUPABASE; fetch(c.url + '/rest/v1/rpc/visit_ping', { method: 'POST', keepalive: !!leaving, headers: { apikey: c.publishableKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ p }) }).catch(() => {}); } catch (e) { /* never disturb the shop */ } };
   BE.visitReport = async (from, to) => { const { data, error } = await sb.rpc('visit_report', { p_from: from, p_to: to }); if (error) throw new Error(/Could not find the function|does not exist|schema cache/i.test(errText(error)) ? 'NEEDS_V9' : errText(error)); return data; };
@@ -454,21 +489,31 @@
   /* ---------- photos ---------- */
   BE.storeImage = async (dataUrl, folder) => {
     if (!BE.role || !/^data:/.test(String(dataUrl))) return dataUrl;
-    const blob = await (await fetch(dataUrl)).blob();
-    const ext = blob.type === 'image/png' ? 'png' : 'jpg';
-    const path = `${folder || 'misc'}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-    const { error } = await sb.storage.from('media').upload(path, blob, { contentType: blob.type, cacheControl: '31536000', upsert: false });
-    if (error) throw new Error('Photo upload failed: ' + errText(error));
-    return sb.storage.from('media').getPublicUrl(path).data.publicUrl;
+    const dir = folder || 'misc'; const id = `${dir}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const put = async (path, blob) => {
+      const { error } = await sb.storage.from('media').upload(path, blob, { contentType: blob.type, cacheControl: '31536000', upsert: false });
+      if (error) throw new Error('Photo upload failed: ' + errText(error));
+      return sb.storage.from('media').getPublicUrl(path).data.publicUrl;
+    };
+    const small = { products: 450, landing: 450, posters: 900, categories: 240 }[dir];
+    if (!small) { const blob = await (await fetch(dataUrl)).blob(); return put(`${id}.${blob.type === 'image/png' ? 'png' : 'jpg'}`, blob); }
+    // two copies in a light format: a full one and a small one for phones (see photo() in app.js)
+    const img = new Image(); img.src = dataUrl; await img.decode();
+    const make = (w, type, q) => new Promise((ok) => { const k = Math.min(1, w / img.naturalWidth); const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height); c.toBlob(ok, type, q); });
+    let type = 'image/webp'; let big = await make(9999, type, 0.8);
+    if (!big || big.type !== type) { type = 'image/jpeg'; big = await make(9999, type, 0.8); }
+    const ext = type === 'image/webp' ? 'webp' : 'jpg'; const tiny = await make(small, type, 0.76);
+    await put(`${id}.w-s.${ext}`, tiny);
+    return put(`${id}.w.${ext}`, big);
   };
 
   /* Links in confirmation and password emails come back here. */
-  sb.auth.onAuthStateChange((event) => {
+  function onAuth(event) {
     if (event === 'PASSWORD_RECOVERY') setTimeout(() => { location.hash = '#/admin/password'; }, 50);
     else if (event === 'SIGNED_IN' && /[?&]admin=1/.test(location.search) && !/#\/admin/.test(location.hash)) {
       setTimeout(() => { location.hash = /reset=1/.test(location.search) ? '#/admin/password' : '#/admin'; }, 50);
     }
-  });
+  }
 
   window.RELAXO_BE = BE;
 })();
