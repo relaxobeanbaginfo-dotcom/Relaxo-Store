@@ -526,14 +526,14 @@ Sample refill, refills, 390, 25</textarea></label>
       <form class="stack" data-aform="restore-form">
         <label>Restore from a backup file <input type="file" accept="application/json,.json" data-a-change="restore-file"></label>
       </form>
-      <h2>Migration steps (demo)</h2>
+      ${RL.BE ? '' : `<h2>Migration steps (demo)</h2>
       <ol>
         <li>Export products from the old store as CSV, with name, category, price and stock columns.</li>
         <li>Map the old categories to the store categories.</li>
         <li>Use Import and export to load the file, then check the skipped-row messages.</li>
         <li>Owner reviews the sample results and approves before go-live.</li>
       </ol>
-      <p><button class="btn ghost small" data-a="reset">Reset demo data to samples</button></p>`;
+      <p><button class="btn ghost small" data-a="reset">Reset demo data to samples</button></p>`}`;
   }
 
   function aiView() {
@@ -1541,6 +1541,7 @@ Sample refill, refills, 390, 25</textarea></label>
       downloadFile('relaxo-demo-backup.json', 'application/json', JSON.stringify(S(), null, 2));
     },
     async reset() {
+      if (RL.BE) return; // never on the live store: it would replace the real products
       if (await ask('Reset all demo data to the sample set? This clears orders and changes in this browser.')) RL.reset();
     },
     'download-sitemap'() { downloadFile('sitemap.xml', 'application/xml', lastSitemap); },
