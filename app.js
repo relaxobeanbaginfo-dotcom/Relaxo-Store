@@ -114,6 +114,7 @@
     state.events.push({ name, params: params || {}, at: new Date().toISOString() });
     if (state.events.length > 2000) state.events.splice(0, state.events.length - 2000);
     pixelEvent(name, params || {});
+    visit.event(name, params || {});
   }
 
   /* ---------- Facebook Pixel ---------- */
@@ -142,6 +143,51 @@
       else if (name === 'purchase') window.fbq('track', 'Purchase', { value: prm.value || 0, currency: 'BDT', content_ids: prm.ids || [], content_type: 'product', num_items: prm.n || 1 }, { eventID: prm.orderId });
     } catch (e) { /* ignore */ }
   }
+
+  /* ---------- visit counting for the visitor report: a random ID, no name, number or IP address ---------- */
+  const visit = (() => {
+    const KV = 'relaxo-visit', KW = 'relaxo-visitor'; let v = null, on = false, seen = Date.now(), sent = '', lastPage = '';
+    const rid = () => { let t = ''; const a = new Uint8Array(12); (window.crypto || { getRandomValues: (x) => x.forEach((_, i) => { x[i] = Math.random() * 256; }) }).getRandomValues(a); a.forEach((b) => { t += (b % 36).toString(36); }); return Date.now().toString(36) + t; };
+    function from() {
+      const q = new URLSearchParams(location.search), hq = hashParams(); const g = (k) => (q.get(k) || hq.get(k) || '').trim();
+      const src = g('utm_source'), med = g('utm_medium'), camp = g('utm_campaign') || g('campaign_id'); let ref = ''; try { ref = new URL(document.referrer).hostname; } catch (e) { /* none */ }
+      if (ref === location.hostname) ref = '';
+      const paid = /^(paid|cpc|ppc|ads?|paid[-_ ]?social)$/i.test(med) || !!(g('ad_id') || g('adset_id') || g('campaign_id'));
+      const fb = /^(facebook|fb|ig|instagram|meta|an|msg)$/i.test(src) || !!g('fbclid') || /(^|\.)(facebook|instagram|fb|messenger)\.(com|me)$/.test(ref);
+      const tagged = !!(src || med || camp || g('fbclid') || g('gclid'));
+      const kind = fb ? (paid ? 'fb_ad' : 'fb') : g('gclid') || paid ? 'other_ad' : /(^|\.)google\./.test(ref) || /^google$/i.test(src) ? 'google' : ref || src ? 'other' : 'direct';
+      return { kind, camp: camp.slice(0, 80), tagged };
+    }
+    const keep = () => { try { sessionStorage.setItem(KV, JSON.stringify(v)); } catch (e) { /* ignore */ } };
+    function send(leaving) {
+      if (!on || !BE || !BE.visitPing || serverV < 9) return;
+      const dr = (() => { try { return sessionStorage.getItem('relaxo-draft') || ''; } catch (e) { return ''; } })();
+      const body = { id: v.id, visitor: v.who, src: v.src, campaign: v.camp, device: v.dev, entry: v.entry, secs: v.secs, pages: v.pages, products: v.prods.length, cart: v.cart, checkout: v.checkout, draft: v.checkout ? (v.draft = v.draft || dr) || null : null, order: v.order };
+      const key = JSON.stringify(body); if (key === sent) return; sent = key; BE.visitPing(body, leaving);
+    }
+    function start() {
+      let staff = false; try { staff = localStorage.getItem('relaxo-staff') === '1'; } catch (e) { /* ignore */ }
+      if (ADMIN_PAGE || !BE || staff || navigator.webdriver && !window.RELAXO_COUNT_TESTS || /bot|crawl|spider|preview|lighthouse|facebookexternalhit/i.test(navigator.userAgent)) return;
+      const f = from(); let who = '';
+      try { v = JSON.parse(sessionStorage.getItem(KV) || 'null'); who = localStorage.getItem(KW) || ''; } catch (e) { v = null; }
+      if (!who) { who = rid(); try { localStorage.setItem(KW, who); } catch (e) { /* ignore */ } }
+      if (!v || Date.now() - v.at > 18e5 || (f.tagged && (f.kind !== v.src || f.camp !== v.camp))) v = { id: rid(), who, src: f.kind, camp: f.camp, dev: window.innerWidth < 761 ? 'phone' : 'computer', entry: (location.hash || '#/').split('?')[0].slice(1, 81), secs: 0, pages: 0, prods: [], cart: false, checkout: false, order: null, at: Date.now() };
+      on = true; page();
+      ['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach((n) => window.addEventListener(n, () => { seen = Date.now(); }, { passive: true }));
+      setInterval(() => { if (document.hidden || Date.now() - seen > 60000) return; v.secs++; v.at = Date.now(); if (v.secs % 5 === 0) keep(); if (v.secs === 3 || v.secs % 30 === 0) send(); }, 1000); // counts only while the page is in use
+      document.addEventListener('visibilitychange', () => { if (document.hidden) { keep(); send(true); } else seen = Date.now(); });
+      window.addEventListener('pagehide', () => { keep(); send(true); });
+    }
+    function page() { if (!on) return; const h = (location.hash || '#/').split('?')[0]; if (h !== lastPage) { lastPage = h; v.pages++; seen = Date.now(); } }
+    function event(name, p) {
+      if (!on) return;
+      if (name === 'view_item' && p.productId && !v.prods.includes(p.productId)) v.prods.push(p.productId);
+      else if (name === 'add_to_cart') v.cart = true;
+      else if (name === 'begin_checkout') { v.checkout = true; try { v.draft = sessionStorage.getItem('relaxo-draft') || v.draft; } catch (e) { /* ignore */ } } else if (name === 'purchase') v.order = p.orderId; else return;
+      keep(); if (name !== 'view_item') setTimeout(send, 300);
+    }
+    return { start, page, event };
+  })();
 
   /* ---------- where the visitor came from (Facebook ad, landing page) ---------- */
   const SRC_KEY = 'relaxo-src';
@@ -208,6 +254,8 @@
   /* ---------- catalog and cart helpers ---------- */
   const productBySlug = (slug) => state.products.find((p) => p.slug === slug);
   const productById = (id) => state.products.find((p) => p.id === id);
+  const shopProducts = () => state.products.filter((p) => !p.hidden); // what customers can see
+  const bestSellers = () => shopProducts().filter((p) => p.bestSeller).sort((a, b) => (a.bestRank || 999) - (b.bestRank || 999)); // chosen in Admin → Best sellers
   const buyVariant = (p) => p.variants.find((v) => v.stock > 0) || p.variants[0];
   const stockOf = (p) => p.variants.reduce((a, v) => a + v.stock, 0);
   const variantOf = (p, vid) => p.variants.find((v) => v.id === vid) || p.variants[0];
@@ -279,6 +327,9 @@
   /* ---------- size and colour picker: used by the product page and the "Select options" sheet ---------- */
   const SEL = { page: null, sheet: null }; // { pid, vid, qty }
   const uniq = (a) => [...new Set(a)];
+  const SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'XXXXL'];
+  const sizeRank = (z) => { const i = SIZE_ORDER.indexOf(String(z).trim().toUpperCase().replace(/^([2-4])XL$/, (m, d) => 'X'.repeat(+d) + 'L')); return i < 0 ? 50 : i; };
+  const SIZE_BAG = '<svg viewBox="0 0 48 40" aria-hidden="true"><path d="M5 36C1 30 3 21 9 14c3-4 5-9 9-11 4-1 7 1 9 5 2 5 6 6 11 9 6 4 8 11 5 16-1 3-3 4-6 4-10 1-24 1-29 0-1 0-2 0-3-1Z"/><path class="ln" d="M11 14c0 7 5 9 13 9 8-.5 13 1 17 7M19 4c1 5 1 9-1 13M24 23c1 5 1 9 0 14"/></svg>';
   function optGroups(p, v, ctx) {
     const vs = p.variants;
     const sized = vs.some((x) => x.size), coloured = vs.some((x) => x.color);
@@ -289,7 +340,13 @@
     if (!sized && !coloured) return group('Option', vName(v), vs.map((x) => pill(x, x === v, x.label)).join(''));
     const best = (list, same) => list.find((x) => x.stock > 0 && same(x)) || list.find((x) => x.stock > 0) || list[0];
     let html = '';
-    if (sized) html += group('Size', v.size || 'Regular', uniq(vs.map((x) => x.size || '')).map((z) => { const x = best(vs.filter((y) => (y.size || '') === z), (y) => (y.color || '') === (v.color || '')); return pill(x, (v.size || '') === z, z || 'Regular'); }).join(''));
+    if (sized) {
+      const list = uniq(vs.map((x) => x.size || '')).sort((a, b) => sizeRank(a) - sizeRank(b));
+      html += `<div class="optg" role="group" aria-label="Size"><p class="optg-h">Size: <b>${esc(v.size || 'Regular')}</b></p><div class="sizes" style="--n:${list.length}">${list.map((z, i) => {
+        const x = best(vs.filter((y) => (y.size || '') === z), (y) => (y.color || '') === (v.color || '')); const on = (v.size || '') === z; const k = list.length > 1 ? 0.62 + 0.38 * (i / (list.length - 1)) : 1;
+        return `<button type="button" class="size${on ? ' on' : ''}" aria-pressed="${on}" data-action="opt-pick" data-ctx="${ctx}" data-vid="${esc(x.id)}" ${x.stock > 0 ? '' : 'disabled'}><span class="sz-pic" style="--k:${k.toFixed(2)}">${SIZE_BAG}</span><span class="sz-n">${esc(z || 'Regular')}</span>${x.stock > 0 ? (varied ? `<span class="sz-p">${money(vPrice(p, x))}</span>` : '') : '<span class="sz-p">Sold out</span>'}</button>`;
+      }).join('')}</div></div>`;
+    }
     if (coloured) { const here = vs.filter((y) => (y.size || '') === (v.size || '')); html += group('Colour', v.color, here.map((x) => pill(x, x === v, x.color || 'Standard', `<i style="background:${esc(x.hex || '#D9C8A9')}"></i>`)).join('')); }
     return html;
   }
@@ -313,8 +370,9 @@
   const optQty = (ctx) => { const q = SEL[ctx]; const v = variantOf(productById(q.pid), q.vid); q.qty = Math.max(1, Math.min(99, Math.max(1, v.stock), parseInt(q.qty, 10) || 1)); return q.qty; };
   let sheetBack = null;
   function openSheet(pid, opener) {
-    const p = productById(pid); if (!p) return;
+    const p = productById(pid); if (!p || p.hidden) return;
     closeSheet(true);
+    visit.event('view_item', { productId: pid });
     SEL.sheet = { pid, vid: buyVariant(p).id, qty: 1 }; sheetBack = opener || null;
     const el = document.createElement('div');
     el.id = 'optsheet'; el.className = 'osheet';
@@ -353,7 +411,7 @@
     const source = state.buyNow ? [state.buyNow] : state.cart;
     return source.map((l) => {
       const p = productById(l.productId);
-      if (!p) return null;
+      if (!p || p.hidden) return null;
       const v = variantOf(p, l.variantId);
       const unit = unitPrice(p, l.qty, v);
       return { l, p, v, unit, total: unit * l.qty };
@@ -526,7 +584,7 @@
     const place = union && !address.toLowerCase().includes(union.toLowerCase()) ? `${address}, ${union}` : address;
     const note = String(fd.get('note') || '').trim().slice(0, 300);
     if (o.delivery === 'delivery' && window.BD_GEO && !quick) {
-      if (!division) bad.push([f.elements.geoq ? 'geoq' : 'division', 'Search and choose your area, or pick it from the lists below.']);
+      if (!division) bad.push([f.elements.geoq ? 'geoq' : 'division', 'Search and choose your union or thana, or pick it from the lists below.']);
       else if (!district) bad.push(['district', 'Choose your district.']);
       else if (!upazila) bad.push(['upazila', 'Choose your upazila or thana.']);
     }
@@ -995,8 +1053,8 @@
   function home() {
     setMeta('Relaxo Bean Bag', 'Bean bags, covers, refills and bundles, delivered across Bangladesh.');
     const tab = hashParams().get('tab') || 'new';
-    const best = state.products.filter((p) => p.bestSeller || p.compareAt).slice(0, 10);
-    const tabList = tab === 'popular' ? [...state.products].sort((a, b) => (b.reviewCount || 0) - (a.reviewCount || 0)).slice(0, 8) : [...state.products].reverse().slice(0, 8);
+    const best = bestSellers().slice(0, 12);
+    const tabList = tab === 'popular' ? [...shopProducts()].sort((a, b) => (b.reviewCount || 0) - (a.reviewCount || 0)).slice(0, 8) : [...shopProducts()].reverse().slice(0, 8);
     const reviews = state.reviews.filter((r) => r.status === 'approved').slice(0, 6);
     const catTiles = [
       ...state.categories.map((c) => ({ c, name: c.name, link: `#/shop?cat=${c.slug}`, kind: { covers: 'cover', refills: 'refill', accessories: 'accessory', bundles: 'bundle' }[c.slug] || 'classic', hex: { covers: '#2C3E6B', refills: '#F2A93B', accessories: '#B5462F', bundles: '#3E6B5C' }[c.slug] || '#1D2B4F' })),
@@ -1056,7 +1114,7 @@
     const sort = params.sort || 'best';
     const page = Math.max(1, parseInt(params.page || '1', 10) || 1);
     const ql = q.toLowerCase();
-    let list = state.products.filter((p) => (!cat || p.category === cat) && (!tag || p.tags.includes(tag)) && (!ql || (p.name + ' ' + p.tags.join(' ') + ' ' + p.category).toLowerCase().includes(ql)));
+    let list = shopProducts().filter((p) => (!cat || p.category === cat) && (!tag || p.tags.includes(tag)) && (!ql || (p.name + ' ' + p.tags.join(' ') + ' ' + p.category).toLowerCase().includes(ql)));
     if (sort === 'price-asc') list = list.slice().sort((a, b) => priceSpan(a).min - priceSpan(b).min);
     if (sort === 'price-desc') list = list.slice().sort((a, b) => priceSpan(b).min - priceSpan(a).min);
     if (sort === 'rating') list = list.slice().sort((a, b) => b.rating - a.rating);
@@ -1083,13 +1141,31 @@
         ${state.categories.map((c) => `<a href="${catLink(c.slug)}" ${c.slug === cat ? 'class="on" aria-current="page"' : ''}><span class="sc-pic">${catPic(c, 'classic', '#1D2B4F')}</span><b>${esc(c.name)}</b></a>`).join('')}
       </nav>
     </section>
-    ${items.length ? grid(items) : !state.products.length ? '<p class="empty">New products are coming soon. Use Live chat to ask about anything.</p>' : `<p class="empty">No products match${q ? ` “${esc(q)}”` : ''}. Try another word or <a href="#/shop">browse all products</a>.</p>`}
+    ${items.length ? grid(items) : !shopProducts().length ? '<p class="empty">New products are coming soon. Use Live chat to ask about anything.</p>' : `<p class="empty">No products match${q ? ` “${esc(q)}”` : ''}. Try another word or <a href="#/shop">browse all products</a>.</p>`}
     ${pages > 1 ? `<nav class="pager" aria-label="Pages">${cur > 1 ? `<a href="${link({ page: cur - 1 })}">Previous</a>` : ''}<span>Page ${cur} of ${pages}</span>${cur < pages ? `<a href="${link({ page: cur + 1 })}">Next</a>` : ''}</nav>` : ''}`;
+  }
+
+  /* Typed in Admin: "Label: value" lines become a table, other lines a list. */
+  function specs(p) {
+    const lines = String(p.details || '').split('\n').map((x) => x.trim()).filter(Boolean);
+    const mats = String(p.materials || '').split('\n').map((x) => x.trim()).filter(Boolean);
+    if (!lines.length && !mats.length) return '';
+    const pair = (x) => /^([^:]{1,40}):\s*(.+)$/.exec(x);
+    const block = (list) => { const rows = list.filter(pair), rest = list.filter((x) => !pair(x)); return `${rows.length ? `<dl>${rows.map((x) => { const [, k, v] = pair(x); return `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`; }).join('')}</dl>` : ''}${rest.length > 1 ? `<ul>${rest.map((x) => `<li>${esc(x.replace(/^[-•*]\s*/, ''))}</li>`).join('')}</ul>` : rest.map((x) => `<p>${esc(x)}</p>`).join('')}`; };
+    return `<div class="specs">${mats.length ? `<section><h2>Materials</h2>${block(mats)}</section>` : ''}${lines.length ? `<section><h2>Product details</h2>${block(lines)}</section>` : ''}</div>`;
+  }
+  const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"/></svg>';
+  /* One row for each star: tap a row to rate; the bar shows what share of customers gave it. */
+  function ratingRows(reviews) {
+    const n = reviews.length; const c = (k) => reviews.filter((r) => Math.round(r.rating) === k).length;
+    const raw = [5, 4, 3, 2, 1].map((k) => ({ k, c: c(k), x: n ? (c(k) / n) * 100 : 0 })); raw.forEach((r) => { r.p = Math.floor(r.x); });
+    let miss = n ? 100 - raw.reduce((a, r) => a + r.p, 0) : 0; [...raw].sort((a, b) => (b.x - b.p) - (a.x - a.p)).forEach((r) => { if (miss > 0 && r.c) { r.p++; miss--; } }); // the rows always add up to 100%
+    return `<fieldset class="rate rate-rows"><legend>Tap a row to give your rating</legend>${raw.map((r) => `<label class="rrow"><input type="radio" name="rating" value="${r.k}"><span class="rr-stars" aria-hidden="true">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= r.k ? 'f' : ''}">${STAR}</i>`).join('')}</span><span class="rr-bar" aria-hidden="true"><i style="width:${r.p}%"></i></span><b>${r.p}%</b><span class="sr">${r.k} star${r.k === 1 ? '' : 's'}, given by ${r.c} customer${r.c === 1 ? '' : 's'}</span></label>`).join('')}<output class="rate-say" hidden></output></fieldset>`;
   }
 
   function productPage(m) {
     const p = productBySlug(decodeURIComponent(m[1]));
-    if (!p) return notFound('This product is no longer available.');
+    if (!p || p.hidden) return notFound('This product is not available right now.');
     if (!SEL.page || SEL.page.pid !== p.id) SEL.page = { pid: p.id, vid: buyVariant(p).id, qty: 1 };
     track('view_item', { productId: p.id });
     setMeta(`${p.name} | Relaxo`, p.description);
@@ -1108,6 +1184,7 @@
         ${reviews.length ? `<p class="muted small">★ ${(reviews.reduce((a, r) => a + r.rating, 0) / reviews.length).toFixed(1)} · ${reviews.length} review${reviews.length === 1 ? '' : 's'}</p>` : ''}
         <div class="optbox" data-optbox="page">${optBody('page')}</div>
         ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ''}
+        ${specs(p)}
         ${bundleParts.length ? `<p class="small"><strong>Includes:</strong></p><ul class="plain">${bundleParts.map((x) => `<li><a href="#/product/${x.slug}">${esc(x.name)}</a></li>`).join('')}</ul>` : ''}
         ${payBadges() ? `<div class="pdp-pay"><span>Pay with</span>${payBadges()}</div>` : ''}
         ${isBusiness() ? `<p class="small muted">Business pricing: ${ST().wholesale.pct}% off from ${ST().wholesale.minQty} units.</p>` : ''}
@@ -1117,17 +1194,19 @@
         </div>
       </div>
     </div>
-    <section class="section">
-      <h2>Reviews</h2>
-      ${reviews.length ? reviews.map((r) => `<article class="review"><p class="stars" aria-label="${r.rating} out of 5">${starText(r.rating)}</p><p>${esc(r.text)}</p><p class="small muted">${esc(r.author)} · ${esc(r.at)}</p></article>`).join('') : '<p class="muted">No approved reviews yet.</p>'}
-      <h3>Write a review</h3>
-      <form class="stack" data-form="review" data-pid="${p.id}">
-        <label>Your name <input name="author" required autocomplete="name"></label>
-        <fieldset class="rate"><legend>Your rating</legend><div class="rate-row"><div class="rate-stars">${[1, 2, 3, 4, 5].map((n) => `<label><input type="radio" name="rating" value="${n}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"/></svg><span class="sr">${n} star${n === 1 ? '' : 's'}</span></label>`).join('')}</div><output class="rate-say">Tap a star</output></div></fieldset>
-        <label>Review <textarea name="text" rows="3" required></textarea></label>
-        <button class="btn small">Submit review</button>
-        <p class="small muted">Reviews appear after the owner approves them.</p>
-      </form>
+    <section class="section reviews">
+      <div class="rv-form">
+        <h2>Reviews</h2>
+        ${reviews.length ? `<p class="rv-avg"><b>${(reviews.reduce((a, r) => a + r.rating, 0) / reviews.length).toFixed(1)}</b> out of 5 <span class="muted">from ${reviews.length} review${reviews.length === 1 ? '' : 's'}</span></p>` : '<p class="rv-avg muted">No reviews yet. Be the first to rate this bean bag.</p>'}
+        <form class="stack" data-form="review" data-pid="${p.id}">
+          ${ratingRows(reviews)}
+          <label>Your name <input name="author" required autocomplete="name"></label>
+          <label>Your review <textarea name="text" rows="3" required></textarea></label>
+          <button class="btn">Submit review</button>
+          <p class="small muted">Reviews appear after the owner approves them.</p>
+        </form>
+      </div>
+      ${reviews.length ? `<div class="rv-list">${reviews.map((r) => `<article class="review"><p class="stars" aria-label="${r.rating} out of 5">${starText(r.rating)}</p><p>${esc(r.text)}</p><p class="small muted">${esc(r.author)} · ${esc(r.at)}</p></article>`).join('')}</div>` : ''}
     </section>
     <script type="application/ld+json">${JSON.stringify(schema)}<\/script>`;
   }
@@ -1261,14 +1340,14 @@
     return hits.sort((a, b) => b[0] - a[0] || a[1].show.localeCompare(b[1].show)).slice(0, 40).map((x) => x[1]);
   }
   const geoLabel = (a) => [a.union, a.upazila, a.district].filter(Boolean).join(', ');
-  const geoFinder = (a) => (window.BD_GEO ? `<div class="geo-find"><input type="hidden" name="union" value="${esc((a && a.union) || '')}"><label for="geoq">Find your area</label>
-      <span class="geo-in">${ICON.search}<input id="geoq" name="geoq" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" value="${esc(a && a.upazila ? geoLabel(a) : '')}" placeholder="Type your area, union or thana" role="combobox" aria-expanded="false" aria-controls="geo-list" aria-autocomplete="list"></span>
+  const geoFinder = (a) => (window.BD_GEO ? `<div class="geo-find"><input type="hidden" name="union" value="${esc((a && a.union) || '')}"><label for="geoq">Search your union or thana</label><p class="geo-hint" id="geo-hint"><b lang="bn">শুধু ইউনিয়ন অথবা থানার নাম লিখে খুঁজুন</b><span lang="bn">গ্রাম, পাড়া বা রাস্তার নাম এখানে নয়, নিচের ঠিকানার ঘরে লিখুন।</span></p>
+      <span class="geo-in">${ICON.search}<input id="geoq" name="geoq" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" value="${esc(a && a.upazila ? geoLabel(a) : '')}" placeholder="Union or thana name" aria-describedby="geo-hint" role="combobox" aria-expanded="false" aria-controls="geo-list" aria-autocomplete="list"></span>
       <ul id="geo-list" class="geo-list" role="listbox" aria-label="Matching areas" hidden></ul></div>` : '');
   function geoShow(f, q) {
     const ul = f.querySelector('.geo-list'); const inp = f.elements.geoq; if (!ul) return;
     const hits = geoSearch(q); const typed = !!String(q || '').trim();
     ul.hidden = !typed; inp.setAttribute('aria-expanded', String(typed)); inp.removeAttribute('aria-activedescendant');
-    ul.innerHTML = hits.map((r, i) => `<li id="geo-o${i}" role="option" aria-selected="false" data-action="geo-pick" data-v="${esc([r.div, r.dist, r.up, r.area].join('|'))}"><b>${esc(r.show)}${r.bn ? ` <i>${esc(r.bn)}</i>` : ''}</b><small>${r.kind === 'District' ? 'Whole district, then choose the upazila' : `${r.area ? esc(r.up) + ', ' : ''}${esc(r.dist)}${r.div === r.dist ? '' : ', ' + esc(r.div)}`}</small></li>`).join('') || (typed ? `<li class="geo-none">${window.BD_AREAS || !areasLoading ? 'Not found. Search your thana or upazila instead, then type the area name in the address box.' : 'Searching…'}</li>` : '');
+    ul.innerHTML = hits.map((r, i) => `<li id="geo-o${i}" role="option" aria-selected="false" data-action="geo-pick" data-v="${esc([r.div, r.dist, r.up, r.area].join('|'))}"><b>${esc(r.show)}${r.bn ? ` <i>${esc(r.bn)}</i>` : ''}</b><small>${r.kind === 'District' ? 'Whole district, then choose the upazila' : `${r.area ? esc(r.up) + ', ' : ''}${esc(r.dist)}${r.div === r.dist ? '' : ', ' + esc(r.div)}`}</small></li>`).join('') || (typed ? `<li class="geo-none">${window.BD_AREAS || !areasLoading ? '<b lang="bn">পাওয়া যায়নি।</b> <span lang="bn">এটা কি গ্রাম বা এলাকার নাম? আপনার ইউনিয়ন অথবা থানার নাম লিখুন। গ্রামের নাম নিচের ঠিকানার ঘরে দিন।</span>' : 'Searching…'}</li>` : '');
     ul.scrollTop = 0;
   }
   function geoPick(f, [div, dist, up, area]) {
@@ -1524,13 +1603,13 @@
 
   function wishlistPage() {
     setMeta('Wishlist | Relaxo', 'Your saved items.');
-    const items = state.wishlist.map(productById).filter(Boolean);
+    const items = state.wishlist.map(productById).filter((p) => p && !p.hidden);
     return `<h1>Wishlist</h1>${items.length ? grid(items) : '<p class="empty">Nothing saved yet. Use “Save” on any product.</p>'}`;
   }
 
   function comparePage() {
     setMeta('Compare | Relaxo', 'Compare up to three products.');
-    const items = state.compare.map(productById).filter(Boolean);
+    const items = state.compare.map(productById).filter((p) => p && !p.hidden);
     if (items.length < 2) return `<h1>Compare</h1><p class="empty">Choose at least two products on the <a href="#/shop">shop</a> page, up to three.</p>`;
     const rows = [
       ['Price', (p) => { const x = priceSpan(p); return money(x.min) + (x.max > x.min ? ' – ' + money(x.max) : ''); }],
@@ -1713,7 +1792,7 @@
     const c = R.CAMPAIGNS.find((x) => x.slug === decodeURIComponent(m[1]));
     if (!c) return notFound('That campaign is not available.');
     setMeta(`${c.title} | Relaxo`, c.text);
-    const list = state.products.filter((p) => (!c.category || p.category === c.category) && (!c.tag || p.tags.includes(c.tag)));
+    const list = shopProducts().filter((p) => (!c.category || p.category === c.category) && (!c.tag || p.tags.includes(c.tag)));
     return `<section class="campaign-hero"><h1>${esc(c.title)}</h1><p>${esc(c.text)}</p></section>
       ${list.length ? grid(list) : '<p class="empty">No products in this campaign yet.</p>'}`;
   }
@@ -1897,7 +1976,7 @@
     const L = landingBySlug(slug);
     const staff = BE ? !!BE.role : !!sessionStorage.getItem('relaxo-admin-role');
     const p = L && productById(L.productId);
-    if (!L || !p || !FT().landing || (L.active === false && !staff)) {
+    if (!L || !p || p.hidden || !FT().landing || (L.active === false && !staff)) {
       setMeta('Offer | Relaxo', '');
       const T = LP_TXT[(L && L.lang) || 'bn'];
       return `<section class="empty-state lp-ended"><h1>${T.ended}</h1><p><a class="btn" href="#/shop">${T.toShop}</a></p></section>`;
@@ -2076,11 +2155,15 @@
       $('#chat').innerHTML = '';
       if ($('#bag')) $('#bag').innerHTML = '';
       document.body.classList.add('in-admin');
+      if (BE && BE.role) { try { localStorage.setItem('relaxo-staff', '1'); } catch (e) { /* ignore */ } } // staff visits are not counted
       $('#app').innerHTML = window.RELAXO_ADMIN.render(h);
       if (window.RELAXO_ADMIN.after) window.RELAXO_ADMIN.after();
       return;
     }
     document.body.classList.remove('in-admin');
+    const gone = (l) => { const p = productById(l.productId); return !!p && !!p.hidden; };
+    if (state.cart.some(gone)) { state.cart = state.cart.filter((l) => !gone(l)); save(); setTimeout(() => toast('An item in your cart is not available right now, so we removed it.'), 400); }
+    if (state.buyNow && gone(state.buyNow)) state.buyNow = null;
     const fts = FT();
     document.body.classList.toggle('no-wish', !fts.wishlist);
     document.body.classList.toggle('no-compare', !fts.compare);
@@ -2111,6 +2194,7 @@
       const on = (h) => (here.indexOf(h) === 0 ? ' class="on"' : '');
       bag.innerHTML = `<a href="#/shop"${on('#/shop')}>${ICON.shop}<span>Shop</span></a><a href="#/wishlist"${on('#/wishlist')}>${ICON.heart}<span>Saved</span></a><a href="#/cart"${on('#/cart')}>${ICON.bag}<b>${n}</b><span>Cart</span></a><a href="#/account"${on('#/account')}>${ICON.user}<span>Account</span></a>`;
     }
+    visit.page();
     startSlider();
     startStrip();
     renderChat();
@@ -2280,7 +2364,7 @@
       const fd = new FormData(f);
       const author = String(fd.get('author') || '').trim();
       const text = String(fd.get('text') || '').trim();
-      if (!fd.get('rating')) return toast('Tap a star to give your rating.');
+      if (!fd.get('rating')) return toast('Tap a star row to give your rating.');
       if (!author || !text) return toast('Add your name and review text.');
       const rv = { id: 'R' + Date.now().toString(36), productId: f.dataset.pid, author, rating: parseInt(fd.get('rating'), 10) || 5, text, status: 'pending', at: today() };
       if (BE) { BE.submit('review', rv).then(() => { flash = '<p class="notice">Thanks. Your review will show after the owner approves it.</p>'; render(); }).catch((e) => toast(e.message)); return; }
@@ -2434,7 +2518,7 @@
     const t = e.target;
     if (t.dataset && t.dataset.optqty && SEL[t.dataset.optqty]) t.value = optQty(t.dataset.optqty);
     if (t.dataset && 'autosort' in t.dataset) FORMS['shop-filter'](t.form);
-    if (t.name === 'rating' && t.closest('.rate')) t.closest('.rate').querySelector('.rate-say').textContent = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'][+t.value] || '';
+    if (t.name === 'rating' && t.closest('.rate')) t.closest('.rate').querySelector('.rate-say').hidden = false, t.closest('.rate').querySelector('.rate-say').textContent = 'Your rating: ' + ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'][+t.value] || '';
     if (t.dataset && t.dataset.geo && t.form && t.form.elements.geoq) { const e2 = t.form.elements; e2.union.value = ''; e2.geoq.value = e2.upazila.value ? geoLabel({ upazila: e2.upazila.value, district: e2.district.value }) : ''; const b = t.form.querySelector('.geo-find.bad'); if (b) clearFieldErrors(t.form, b); }
   });
   document.addEventListener('keydown', (e) => {
@@ -2513,6 +2597,7 @@
     DEFAULT_SLIDES, defaultSite, art,
     money, esc, today, track, save, render, toast, replaceState, reset: () => replaceState(R.seed()),
     productById, stockOf, vPrice, vWas, priceSpan, itemInfo, itemOpts, computeTotals, queueEmail, fireWebhook, isBusiness, returnPolicyDraft, defaultSettings,
+    shopProducts, bestSellers,
     FT, FEATURE_DEFAULTS, LP_SECTIONS, landingBySlug, get serverV() { return serverV; },
     BE, storeImage: (src, folder) => (BE && BE.role ? BE.storeImage(src, folder) : Promise.resolve(src)),
     setState: (s) => { state = s; },
@@ -2524,6 +2609,7 @@
   }
   async function boot() {
     if (ADMIN_PAGE && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#/admin');
+    visit.start();
     captureSource();
     if (BE) {
       // Show the shop at once from what this phone saved last time; refresh from the server in the background.

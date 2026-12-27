@@ -428,6 +428,8 @@
   /* ---------- v6: ad landing pages, incomplete checkouts, Facebook, Steadfast ---------- */
   BE.version = async () => { const { data, error } = await sb.rpc('relaxo_version'); return error ? 0 : Number(data) || 0; };
   BE.saveDraft = async (session, phone, name, data) => { const { error } = await sb.rpc('save_draft', { p_session: session, p_phone: phone, p_name: name, p_data: data }); if (error) throw new Error(errText(error)); };
+  BE.visitPing = (p, leaving) => { try { const c = window.RELAXO_SUPABASE; fetch(c.url + '/rest/v1/rpc/visit_ping', { method: 'POST', keepalive: !!leaving, headers: { apikey: c.publishableKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ p }) }).catch(() => {}); } catch (e) { /* never disturb the shop */ } };
+  BE.visitReport = async (from, to) => { const { data, error } = await sb.rpc('visit_report', { p_from: from, p_to: to }); if (error) throw new Error(/Could not find the function|does not exist|schema cache/i.test(errText(error)) ? 'NEEDS_V9' : errText(error)); return data; };
   BE.landingView = async (slug) => { await sb.rpc('landing_view', { p_slug: slug }); };
   BE.drafts = async () => {
     const { data, error } = await sb.from('checkout_drafts').select('*').order('updated_at', { ascending: false }).limit(300);

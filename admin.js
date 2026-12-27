@@ -17,11 +17,11 @@
   let adminChat = null;
 
   const GROUPS = [
-    ['Orders and payments', [['dashboard', 'Home'], ['orders', 'Orders'], ['payments', 'Payment verification'], ['returns', 'Returns'], ['pos', 'Shop counter (POS)']]],
-    ['Products', [['products', 'Products'], ['bulk', 'Bulk upload'], ['categories', 'Categories'], ['coupons', 'Coupons'], ['giftcards', 'Gift cards']]],
+    ['Orders and payments', [['dashboard', 'Home'], ['orders', 'Orders'], ['analytics', 'Visitor report'], ['payments', 'Payment verification'], ['returns', 'Returns'], ['pos', 'Shop counter (POS)']]],
+    ['Products', [['products', 'Products'], ['best', 'Best sellers'], ['bulk', 'Bulk upload'], ['categories', 'Categories'], ['coupons', 'Coupons'], ['giftcards', 'Gift cards']]],
     ['Customers', [['customers', 'Customers'], ['support', 'Live chat'], ['inbox', 'Messages and requests'], ['reviews', 'Reviews and business']]],
     ['Website and setup', [['editor', 'Easy editor'], ['settings', 'Store settings'], ['alerts', 'Alerts and auto payments']]],
-    ['Advanced', [['import', 'Import and export'], ['po', 'Purchase orders'], ['analytics', 'Analytics'], ['email', 'Email and webhooks'], ['reports', 'Reports'], ['backup', 'Backup'], ['ai', 'AI tools (demo)'], ['staff', 'Staff and integrations'], ['seo', 'SEO and sitemap']]],
+    ['Advanced', [['import', 'Import and export'], ['po', 'Purchase orders'], ['email', 'Email and webhooks'], ['reports', 'Reports'], ['backup', 'Backup'], ['ai', 'AI tools (demo)'], ['staff', 'Staff and integrations'], ['seo', 'SEO and sitemap']]],
   ];
   const EXT = window.RELAXO_ADMIN_EXT || null;
   if (EXT) {
@@ -31,7 +31,8 @@
   }
   const DESC = {
     orders: 'Confirm, pack and ship', payments: 'Check bKash, Nagad, Rocket', returns: 'Return and exchange requests', pos: 'Sell in the shop',
-    products: 'Add or edit a product', bulk: 'Many products at once', categories: 'Add, rename, reorder', coupons: 'Discount codes', giftcards: 'Gift card codes',
+    analytics: 'Visitors, ads, buyers, who left', best: 'Choose what the homepage shows',
+    products: 'Add, edit or hide a product', bulk: 'Many products at once', categories: 'Add, rename, reorder', coupons: 'Discount codes', giftcards: 'Gift card codes',
     customers: 'Accounts and passwords', support: 'Reply to customers', inbox: 'Contact, business, gift requests', reviews: 'Approve reviews',
     editor: 'Posters, sections, contact details', settings: 'Delivery, payments, returns', alerts: 'Telegram, WhatsApp, email, auto payments',
   };
@@ -47,7 +48,7 @@
   const PERMS = {
     Owner: ALL,
     Manager: ALL.filter((t) => t !== 'staff' && t !== 'backup'),
-    Inventory: ['dashboard', 'orders', 'products', 'bulk', 'categories', 'import', 'po', 'pos'],
+    Inventory: ['dashboard', 'orders', 'products', 'best', 'bulk', 'categories', 'import', 'po', 'pos'],
     Support: ['dashboard', 'orders', 'payments', 'returns', 'reviews', 'support', 'inbox', 'customers', 'drafts'],
   };
   const COLOR_PRESETS = [['Navy', '#1D2B4F'], ['Sand', '#D9C8A9'], ['Forest', '#3E6B5C'], ['Charcoal', '#3A3D45'], ['Mustard', '#E0A030'], ['Black', '#1A1A1A'], ['Brown', '#7A4E3A'], ['Grey', '#9AA0A6'], ['Red', '#B5462F'], ['Blue', '#2F5DA8'], ['Cream', '#EFE6D2'], ['Orange', '#E57A2E'], ['Purple', '#6B4C9A'], ['Green', '#4F8A3C']]
@@ -400,21 +401,77 @@ Sample refill, refills, 390, 25</textarea></label>
       <tbody>${S().giftCards.map((g) => `<tr><td>${esc(g.code)}</td><td>${money(g.initial)}</td><td>${money(g.balance)}</td><td>${esc(g.createdAt)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">None yet.</td></tr>'}</tbody></table>`;
   }
 
+/* ---------- visitor report ---------- */
+  const dhakaDay = (back) => new Date(Date.now() + 6 * 36e5 - (back || 0) * 864e5).toISOString().slice(0, 10);
+  let rep = null;
+  const REP_K = [['today', 'Today', 0, 0], ['yday', 'Yesterday', 1, 1], ['7', 'Last 7 days', 6, 0], ['30', 'Last 30 days', 29, 0]];
+  function repSet(k) { const r = REP_K.find((x) => x[0] === k) || REP_K[2]; rep = { k: r[0], from: dhakaDay(r[2]), to: dhakaDay(r[3]), data: null }; RL.render(); }
+  const SRCN = { fb_ad: 'Facebook ads', other_ad: 'Other ads', fb: 'Facebook and Instagram posts', google: 'Google search', direct: 'Direct (typed or saved link)', other: 'Other websites', '': 'Not recorded' };
+  const mins = (n) => { n = Math.round(Number(n) || 0); return n < 60 ? `${n} sec` : `${Math.floor(n / 60)} min ${n % 60 ? (n % 60) + ' sec' : ''}`.trim(); };
+  const pct = (a, b) => (b ? (Math.round((a / b) * 1000) / 10).toString().replace(/\.0$/, '') + '%' : '0%');
+  const dayName = (d) => new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const whenBd = (t) => new Date(t).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+  const itemsText = (l) => (l || []).map((i) => `${i.name}${i.label && i.label !== 'Standard' ? ` (${i.label})` : ''} × ${i.qty}`).join(', ');
+  function repLoad() {
+    if (rep.busy) return; const r = rep; r.busy = true;
+    BEa().visitReport(r.from, r.to).then((d) => { r.data = d; }).catch((e) => { r.err = e.message; }).then(() => { r.busy = false; if (rep === r && /analytics/.test(location.hash)) RL.render(); });
+  }
   function analytics() {
-    const count = (n) => S().events.filter((e) => e.name === n).length;
-    const steps = [['view_item', 'Product views'], ['add_to_cart', 'Added to cart'], ['begin_checkout', 'Started checkout'], ['purchase', 'Orders placed']];
-    const searches = S().events.filter((e) => e.name === 'search').slice(-10).reverse();
-    let prev = 0;
-    const rows = steps.map(([k, label], i) => {
-      const c = count(k);
-      const rate = i === 0 || !prev ? '' : Math.round((c / prev) * 100) + '% of previous step';
-      prev = c;
-      return `<tr><td>${label}</td><td>${c}</td><td>${rate}</td></tr>`;
-    }).join('');
-    return `<h1>Analytics</h1>
-      <p class="muted">Events are recorded in this browser for the demo. Production reporting needs the owner’s analytics account, which is not connected.</p>
-      <table><thead><tr><th scope="col">Step</th><th scope="col">Count</th><th scope="col">Conversion</th></tr></thead><tbody>${rows}</tbody></table>
-      <h2>Recent searches</h2>${searches.length ? '<ul>' + searches.map((s) => `<li>${esc(s.params.q)}</li>`).join('') + '</ul>' : '<p class="muted">No searches yet.</p>'}`;
+    if (!rep) rep = { k: '7', from: dhakaDay(6), to: dhakaDay(0), data: null };
+    const bar = `<div class="rep-bar no-print"><div class="tabs-row">${REP_K.map(([k, l]) => `<button class="btn ${rep.k === k ? '' : 'ghost'} small" data-a="rep-range" data-k="${k}">${l}</button>`).join('')}</div>
+      <div class="rep-own"><label>From <input id="rep-from" type="date" value="${rep.from}" max="${dhakaDay(0)}"></label><label>To <input id="rep-to" type="date" value="${rep.to}" max="${dhakaDay(0)}"></label><button class="btn ghost small" data-a="rep-go">Show</button></div></div>`;
+    const head = `<div class="ahead"><h1>Visitor report</h1>${rep.data ? '<div class="row wrap no-print"><button class="btn small" data-a="rep-print">Save as PDF</button><button class="btn ghost small" data-a="rep-csv">Download for Excel</button></div>' : ''}</div>`;
+    if (!BEa()) return head + '<p class="notice">The visitor report works on the live site.</p>';
+    if (rep.err) return head + bar + (rep.err === 'NEEDS_V9' ? '<p class="notice bad">One step left: the database needs the v9 update. Supabase → SQL Editor → run supabase/v9_visitors.sql. Counting starts after that.</p>' : `<p class="notice bad">${esc(rep.err)} <button class="link" data-a="rep-again">Try again</button></p>`);
+    if (!rep.data) { repLoad(); return head + bar + '<p class="loading">Preparing the report…</p>'; }
+    return head + bar + repBody(rep.data, rep.from, rep.to);
+  }
+  function repBody(d, from, to) {
+    const t = d.totals; const ad = d.sources.filter((x) => /_ad$/.test(x.src)).reduce((a, x) => a + x.visits, 0);
+    const tile = (l, v, sub) => `<div class="rt"><span>${l}</span><b>${v}</b><small>${sub || '&nbsp;'}</small></div>`;
+    const steps = [['Visited the store', t.visits], ['Looked at a product', t.viewed], ['Added to cart or tapped Buy now', t.cart], ['Started checkout', t.checkout], ['Placed an order', t.orders]];
+    const days = []; for (let x = new Date(from + 'T12:00:00Z'), e = new Date(to + 'T12:00:00Z'); x <= e; x = new Date(+x + 864e5)) { const k = x.toISOString().slice(0, 10); days.push(d.days.find((y) => y.day === k) || { day: k, visits: 0, ads: 0, orders: 0 }); }
+    const top = Math.max(1, ...days.map((x) => x.visits)); const every = Math.ceil(days.length / 8);
+    const srcTag = (x) => `<span class="srctag">${esc(SRCN[x.src] || SRCN[''])}${x.campaign ? ' · ' + esc(x.campaign) : ''}</span>`;
+    const wa = (ph) => { const n = String(ph || '').replace(/\D/g, '').slice(-10); return n.length === 10 ? '880' + n : ''; };
+    const none = '<p class="muted">Nobody in this period.</p>';
+    return `<p class="rep-period">${from === to ? dayName(from) : dayName(from) + ' to ' + dayName(to)} · cancelled orders and staff visits are not counted${d.since ? '' : '. Counting has just started, so check back after some visits.'}</p>
+      <div class="rts">${tile('Visitors', t.visitors, `${t.visits} visit${t.visits === 1 ? '' : 's'}`)}${tile('From ads', ad, pct(ad, t.visits) + ' of visits')}${tile('Organic (no ad)', t.visits - ad, pct(t.visits - ad, t.visits) + ' of visits')}${tile('Average time', mins(t.secs).replace(' min', 'm').replace(' sec', 's'), `${t.pages} pages a visit`)}${tile('Orders', t.orders, pct(t.orders, t.visits) + ' of visits')}${tile('Sales', money(t.sales), t.orders ? money(Math.round(t.sales / t.orders)) + ' an order' : '')}</div>
+      ${days.length > 1 ? `<section class="acard"><h2>Visits each day</h2><p class="rep-key"><i class="k-ad"></i>From ads<i class="k-or"></i>Organic</p><div class="rdays" role="img" aria-label="${days.map((x) => `${dayName(x.day)}: ${x.visits} visits, ${x.ads} from ads`).join('. ')}">${days.map((x, i) => `<div title="${dayName(x.day)}: ${x.visits} visits, ${x.ads} from ads, ${x.orders} orders"><em>${days.length <= 14 && x.visits ? x.visits : ''}</em><span class="or" style="height:${((x.visits - x.ads) / top) * 120}px"></span><span class="ad" style="height:${(x.ads / top) * 120}px"></span><small>${i % every === 0 ? dayName(x.day) : '&nbsp;'}</small></div>`).join('')}</div></section>` : ''}
+      <section class="acard"><h2>From visit to order</h2><div class="rfun">${steps.map(([l, n], i) => `<div><span>${l}</span><div><i style="width:${t.visits ? Math.max(n ? 1.5 : 0, (n / t.visits) * 100) : 0}%"></i></div><b>${n}</b><small>${i ? pct(n, t.visits) : ''}</small></div>`).join('')}</div>
+        <p class="help">${t.visits - t.orders} visit${t.visits - t.orders === 1 ? '' : 's'} ended without an order. ${t.checkout - t.orders} of them left during checkout.</p></section>
+      <section class="acard"><h2>Where visitors come from</h2><div class="scroll-x"><table class="rtab"><thead><tr><th scope="col">Source</th><th scope="col">Visits</th><th scope="col">Average time</th><th scope="col">Checkout</th><th scope="col">Orders</th><th scope="col">Order rate</th><th scope="col">Sales</th></tr></thead><tbody>${d.sources.map((x) => `<tr><td>${esc(SRCN[x.src] || x.src)}</td><td>${x.visits}</td><td>${mins(x.secs)}</td><td>${x.checkout}</td><td>${x.orders}</td><td>${pct(x.orders, x.visits)}</td><td>${money(x.sales)}</td></tr>`).join('') || '<tr><td colspan="7">No visits yet.</td></tr>'}</tbody></table></div>
+        ${d.campaigns.length ? `<h3>Facebook ads, by campaign</h3><div class="scroll-x"><table class="rtab"><thead><tr><th scope="col">Campaign</th><th scope="col">Visits</th><th scope="col">Average time</th><th scope="col">Checkout</th><th scope="col">Orders</th><th scope="col">Order rate</th><th scope="col">Sales</th></tr></thead><tbody>${d.campaigns.map((x) => `<tr><td>${esc(x.campaign || 'No campaign name')}</td><td>${x.visits}</td><td>${mins(x.secs)}</td><td>${x.checkout}</td><td>${x.orders}</td><td>${pct(x.orders, x.visits)}</td><td>${money(x.sales)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+        <details class="more no-print"><summary>Make sure Facebook ads are counted as ads</summary><p class="small">Facebook does not tell a website whether a click was an ad or a normal post. In Ads Manager, open the ad, find <b>URL parameters</b> and paste this. Without it, ad visits appear under "Facebook and Instagram posts".</p><p><code class="rcode">${esc(AD_TAG)}</code> <button type="button" class="link small" data-a="copy" data-text="${esc(AD_TAG)}">Copy</button></p></details></section>
+      <section class="acard"><h2>Left during checkout <span class="muted">${d.left.length}</span></h2><p class="help">They typed their mobile number but did not order. A call or WhatsApp often brings them back.</p>
+        ${d.left.length ? `<ul class="rppl">${d.left.map((x) => `<li><div><b>${esc(x.name || 'No name')}</b> <a href="tel:${esc(x.phone)}">${esc(x.phone)}</a>${x.status === 'contacted' ? ' <span class="srctag">Called</span>' : ''}<p>${esc(itemsText(x.items))}</p><small>${esc(whenBd(x.at))}${x.secs ? ` · ${mins(x.secs)} on the site` : ''}</small> ${srcTag(x)}</div><div class="rp-r">${Number(x.total) ? `<strong>${money(Number(x.total))}</strong>` : ''}${wa(x.phone) ? `<a class="btn small wa-btn no-print" href="https://wa.me/${wa(x.phone)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div></li>`).join('')}</ul>` : none}</section>
+      <section class="acard"><h2>Bought <span class="muted">${d.buyers.length}</span></h2>
+        ${d.buyers.length ? `<ul class="rppl">${d.buyers.map((x) => `<li><div><b>${esc(x.name || 'Customer')}</b> <a href="tel:${esc(x.phone)}">${esc(x.phone)}</a><p>${esc(itemsText(x.items))}</p><small>${esc(x.id)} · ${esc(whenBd(x.at))}${x.secs ? ` · ${mins(x.secs)} on the site` : ''} · ${esc(x.status)}</small> ${srcTag(x)}</div><div class="rp-r"><strong>${money(x.total)}</strong></div></li>`).join('')}</ul>` : none}</section>
+      <p class="help">Visitors who never type a name or number cannot be identified, so they are counted but not named.</p>`;
+  }
+  const AD_TAG = 'utm_source=facebook&utm_medium=paid&utm_campaign={{campaign.name}}&utm_content={{ad.name}}';
+  function repCsv() {
+    const d = rep && rep.data; if (!d) return; const q = (x) => { let t = String(x == null ? '' : x); if (/^[=+\-@]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; }; const L = [];
+    const add = (...r) => L.push(r.map(q).join(',')); const t = d.totals;
+    add('Visitor report', rep.from, rep.to); L.push(''); add('Visitors', 'Visits', 'Average seconds', 'Started checkout', 'Orders', 'Sales (BDT)'); add(t.visitors, t.visits, t.secs, t.checkout, t.orders, t.sales); L.push('');
+    add('Source', 'Visits', 'Average seconds', 'Checkout', 'Orders', 'Sales (BDT)'); d.sources.forEach((x) => add(SRCN[x.src] || x.src, x.visits, x.secs, x.checkout, x.orders, x.sales)); L.push('');
+    add('Facebook ad campaign', 'Visits', 'Average seconds', 'Checkout', 'Orders', 'Sales (BDT)'); d.campaigns.forEach((x) => add(x.campaign || 'No campaign name', x.visits, x.secs, x.checkout, x.orders, x.sales)); L.push('');
+    add('Day', 'Visits', 'From ads', 'Orders'); d.days.forEach((x) => add(x.day, x.visits, x.ads, x.orders)); L.push('');
+    add('Left during checkout', 'Phone', 'Items', 'Total (BDT)', 'Source', 'Campaign', 'When'); d.left.forEach((x) => add(x.name, "'" + x.phone, itemsText(x.items), x.total, SRCN[x.src] || '', x.campaign, whenBd(x.at))); L.push('');
+    add('Bought', 'Phone', 'Order', 'Items', 'Total (BDT)', 'Status', 'Source', 'Campaign', 'When'); d.buyers.forEach((x) => add(x.name, "'" + x.phone, x.id, itemsText(x.items), x.total, x.status, SRCN[x.src] || '', x.campaign, whenBd(x.at)));
+    downloadFile(`relaxo-visitors-${rep.from}-to-${rep.to}.csv`, 'text/csv', '\ufeff' + L.join('\n'));
+  }
+
+  /* ---------- best sellers: chosen and ordered by hand ---------- */
+  const bestAll = () => S().products.filter((p) => p.bestSeller).sort((a, b) => (a.bestRank || 999) - (b.bestRank || 999));
+  function bestSave(l) { l.forEach((p, i) => { p.bestRank = i + 1; }); if (RL.save()) RL.render(); }
+  function bestView() {
+    const l = bestAll(), rest = S().products.filter((p) => !p.bestSeller);
+    const row = (p, r) => `<li class="${p.hidden ? 'is-hidden' : ''}"><span class="pthumb">${pic(p)}</span><div class="pinfo"><strong>${esc(p.name)}${p.hidden ? ' <span class="hidtag">Hidden</span>' : ''}</strong><span class="small muted">${money(RL.priceSpan(p).min)}</span></div><div class="pact">${r}</div></li>`;
+    return `<h1>Best sellers</h1><p class="help">You decide what the homepage shows under Best sellers, and in which order. These products also get the HOT tag. Changes save by themselves.</p>
+      <h2>On the homepage <span class="muted">${l.length}</span></h2>
+      ${l.length ? `<ul class="plist best">${l.map((p, i) => row(p, `<button class="btn ghost small" data-a="best-move" data-id="${p.id}" data-d="-1" ${i ? '' : 'disabled'} aria-label="Move ${esc(p.name)} up">↑</button><button class="btn ghost small" data-a="best-move" data-id="${p.id}" data-d="1" ${i < l.length - 1 ? '' : 'disabled'} aria-label="Move ${esc(p.name)} down">↓</button><button class="btn ghost small danger" data-a="best-off" data-id="${p.id}">Remove</button>`)).join('')}</ul>` : '<p class="notice">No best sellers chosen, so the homepage hides this section. Add some below.</p>'}
+      ${rest.length ? `<h2>Add more</h2><ul class="plist best">${rest.map((p) => row(p, `<button class="btn small" data-a="best-on" data-id="${p.id}">Add</button>`)).join('')}</ul>` : ''}`;
   }
 
   function emailView() {
@@ -618,17 +675,17 @@ Sample refill, refills, 390, 25</textarea></label>
         <label class="sr" for="pf-q">Search products</label><input id="pf-q" type="search" placeholder="Search by name" data-a-input="filter-products">
         <label class="sr" for="pf-c">Category</label><select id="pf-c" data-a-input="filter-products"><option value="">All categories</option>${S().categories.map((c) => `<option value="${esc(c.slug)}">${esc(c.name)}</option>`).join('')}</select>
       </div>
-      <p class="help">${S().products.length} products. Tap Edit to change photos, price or stock. You can also change the price right here.</p>
+      <p class="help">${S().products.length} products. Tap Edit to change photos, price or stock. You can also change the price right here. Hide takes a product off the store and keeps everything saved; Show brings it back.</p>
       <ul class="plist">${S().products.map((p) => {
         const stock = p.variants.reduce((a, v) => a + v.stock, 0);
-        return `<li data-name="${esc(p.name.toLowerCase())}" data-cat="${esc(p.category)}">
+        return `<li class="${p.hidden ? 'is-hidden' : ''}" data-name="${esc(p.name.toLowerCase())}" data-cat="${esc(p.category)}">
           <a class="pthumb" href="#/admin/products/edit/${p.id}">${pic(p)}</a>
           <div class="pinfo">
-            <strong>${esc(p.name)}</strong>
+            <strong>${esc(p.name)}${p.hidden ? ' <span class="hidtag">Hidden</span>' : ''}</strong>
             <span class="small muted">${esc((S().categories.find((c) => c.slug === p.category) || {}).name || p.category)} · <span class="${stock <= 5 ? 'low' : ''}">${stock} in stock</span>${p.images && p.images.length ? '' : ' · <span class="low">No photo</span>'}</span>
             ${isMulti(p) ? `<span class="small"><b>${money(RL.priceSpan(p).min)}${RL.priceSpan(p).max > RL.priceSpan(p).min ? ' – ' + money(RL.priceSpan(p).max) : ''}</b> · ${p.variants.map((v) => esc(v.label)).join(', ')}</span>` : `<label class="price-edit">৳ <input class="narrow" type="number" min="1" value="${p.price}" data-a-change="price" data-id="${p.id}" aria-label="Price for ${esc(p.name)}"></label>`}
           </div>
-          <div class="pact"><a class="btn small" href="#/admin/products/edit/${p.id}">Edit</a><button class="btn ghost small danger" data-a="product-del" data-id="${p.id}">Delete</button></div>
+          <div class="pact"><a class="btn small" href="#/admin/products/edit/${p.id}">Edit</a><button class="btn ghost small" data-a="product-hide" data-id="${p.id}">${p.hidden ? 'Show' : 'Hide'}</button><button class="btn ghost small danger" data-a="product-del" data-id="${p.id}">Delete</button></div>
         </li>`;
       }).join('')}</ul>`;
   }
@@ -707,8 +764,16 @@ Sample refill, refills, 390, 25</textarea></label>
           <p class="help">Fill in the regular price to show a discount badge, for example −15%. The shop stops selling a size when its stock reaches 0.</p>
         </section>
         <section class="acard"><h2>4. Description</h2>
-          <label>Description <textarea name="description" rows="4" placeholder="Size, fabric, filling, care">${esc(p ? p.description : '')}</textarea></label>
-          <label class="check"><input type="checkbox" name="bestSeller" ${p && p.bestSeller ? 'checked' : ''}> Show as best seller (HOT tag)</label>
+          <label>Description <textarea name="description" rows="4" placeholder="A few friendly lines about this bean bag">${esc(p ? p.description : '')}</textarea></label>
+        </section>
+        <section class="acard"><h2>5. Materials and details</h2>
+          <label>Materials <textarea name="materials" rows="3" placeholder="Outer cover: Velvet&#10;Filling: EPS beads">${esc(p ? p.materials || '' : '')}</textarea></label>
+          <label>Product details <textarea name="details" rows="5" placeholder="Weight: 5 kg&#10;Height: 36 inches&#10;Washable: Yes, cover only">${esc(p ? p.details || '' : '')}</textarea></label>
+          <p class="help">Just type, one item on each line. A line like "Weight: 5 kg" becomes a neat table row. Leave a box empty to hide that part.</p>
+        </section>
+        <section class="acard"><h2>6. On the store</h2>
+          <label class="check"><input type="checkbox" name="bestSeller" ${p && p.bestSeller ? 'checked' : ''}> Best seller: show it in Best sellers on the homepage, with the HOT tag</label>
+          <label class="check"><input type="checkbox" name="hidden" ${p && p.hidden ? 'checked' : ''}> Hide this product from the store</label>
         </section>
         <div id="pform-errors" class="notice bad" hidden tabindex="-1"></div>
         <div class="savebar"><button class="btn">Save product</button><a class="btn ghost" href="#/admin/products">Cancel</a></div>
@@ -1160,7 +1225,7 @@ Sample refill, refills, 390, 25</textarea></label>
     inbox: inboxView, password: passwordView, bulk: bulkView,
     editor, settings: settingsView, payments: paymentsView, categories: categoriesView,
     dashboard, orders, products, import: importView, coupons, reviews, returns: returnsView, support,
-    po: purchasing, pos: posView, giftcards: giftcardsView, analytics, email: emailView, reports: reportsView,
+    po: purchasing, pos: posView, giftcards: giftcardsView, analytics, best: bestView, email: emailView, reports: reportsView,
     backup: backupView, ai: aiView, staff: staffView, seo: seoView,
   };
 
@@ -1324,6 +1389,15 @@ Sample refill, refills, 390, 25</textarea></label>
       S().products = S().products.filter((x) => x !== p);
       RL.save(); flashAdmin = `<p class="notice">"${esc(p.name)}" deleted.</p>`; RL.render();
     },
+    'product-hide'(el) { const p = S().products.find((x) => x.id === el.dataset.id); if (!p) return; p.hidden = !p.hidden; if (!RL.save()) return; RL.toast(p.hidden ? `"${p.name}" is hidden from the store.` : `"${p.name}" is on the store again.`); RL.render(); },
+    'best-move'(el) { const l = bestAll(); const i = l.findIndex((p) => p.id === el.dataset.id), j = i + Number(el.dataset.d); if (i < 0 || j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; bestSave(l); },
+    'best-off'(el) { const p = S().products.find((x) => x.id === el.dataset.id); if (p) { p.bestSeller = false; p.bestRank = null; bestSave(bestAll()); } },
+    'best-on'(el) { const p = S().products.find((x) => x.id === el.dataset.id); if (p) { const l = bestAll(); p.bestSeller = true; bestSave([...l, p]); } },
+    'rep-range'(el) { repSet(el.dataset.k); },
+    'rep-go'() { const a = document.getElementById('rep-from').value, b = document.getElementById('rep-to').value; if (!a || !b || a > b) return RL.toast('Choose a start date and an end date.'); rep = { k: 'own', from: a, to: b, data: null }; RL.render(); },
+    'rep-again'() { rep.data = null; rep.err = ''; RL.render(); },
+    'rep-print'() { window.print(); },
+    'rep-csv'() { repCsv(); },
     'vrow-add'(el) {
       const box = document.getElementById('vrows'); if (!box) return;
       const last = box.lastElementChild; const g = (k) => (last ? last.querySelector(`[data-f="${k}"]`).value : '');
@@ -1641,6 +1715,7 @@ Sample refill, refills, 390, 25</textarea></label>
       const data = {
         name, category: String(fd.get('category')), price: low ? low.price : price, compareAt: low ? low.compareAt : cmpRaw > price ? cmpRaw : null,
         description: String(fd.get('description') || '').trim(),
+        materials: String(fd.get('materials') || '').trim().slice(0, 2000), details: String(fd.get('details') || '').trim().slice(0, 3000), hidden: fd.has('hidden'),
         bestSeller: fd.has('bestSeller'), variants, images: draft.images.slice(),
       };
       if (old) Object.assign(old, data);

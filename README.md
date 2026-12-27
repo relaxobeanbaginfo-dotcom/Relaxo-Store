@@ -1,5 +1,10 @@
 # Relaxo store
 
+## Visitor report, best sellers, hide, details (v38)
+
+- Admin → Visitor report: ads or organic, time on the site, orders, and who left at checkout. Needs `supabase/v9_visitors.sql` run once. Ads must use the URL parameters shown on that page.
+- Admin → Best sellers: chosen and ordered by hand. Products can be hidden, and have typed Materials and Product details.
+
 ## Admin page and areas (v36)
 
 - The admin has its own page: **https://relaxobeanbag.com/admin** (`admin.html`). The store no longer links to it or loads its code. Old `/#/admin/...` links forward to it.
