@@ -329,7 +329,6 @@
   const uniq = (a) => [...new Set(a)];
   const SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'XXXXL'];
   const sizeRank = (z) => { const i = SIZE_ORDER.indexOf(String(z).trim().toUpperCase().replace(/^([2-4])XL$/, (m, d) => 'X'.repeat(+d) + 'L')); return i < 0 ? 50 : i; };
-  const SIZE_BAG = '<svg viewBox="0 0 48 40" aria-hidden="true"><path d="M5 36C1 30 3 21 9 14c3-4 5-9 9-11 4-1 7 1 9 5 2 5 6 6 11 9 6 4 8 11 5 16-1 3-3 4-6 4-10 1-24 1-29 0-1 0-2 0-3-1Z"/><path class="ln" d="M11 14c0 7 5 9 13 9 8-.5 13 1 17 7M19 4c1 5 1 9-1 13M24 23c1 5 1 9 0 14"/></svg>';
   function optGroups(p, v, ctx) {
     const vs = p.variants;
     const sized = vs.some((x) => x.size), coloured = vs.some((x) => x.color);
@@ -342,9 +341,9 @@
     let html = '';
     if (sized) {
       const list = uniq(vs.map((x) => x.size || '')).sort((a, b) => sizeRank(a) - sizeRank(b));
-      html += `<div class="optg" role="group" aria-label="Size"><p class="optg-h">Size: <b>${esc(v.size || 'Regular')}</b></p><div class="sizes" style="--n:${list.length}">${list.map((z, i) => {
-        const x = best(vs.filter((y) => (y.size || '') === z), (y) => (y.color || '') === (v.color || '')); const on = (v.size || '') === z; const k = list.length > 1 ? 0.62 + 0.38 * (i / (list.length - 1)) : 1;
-        return `<button type="button" class="size${on ? ' on' : ''}" aria-pressed="${on}" data-action="opt-pick" data-ctx="${ctx}" data-vid="${esc(x.id)}" ${x.stock > 0 ? '' : 'disabled'}><span class="sz-pic" style="--k:${k.toFixed(2)}">${SIZE_BAG}</span><span class="sz-n">${esc(z || 'Regular')}</span>${x.stock > 0 ? (varied ? `<span class="sz-p">${money(vPrice(p, x))}</span>` : '') : '<span class="sz-p">Sold out</span>'}</button>`;
+      html += `<div class="optg" role="group" aria-label="Size"><p class="optg-h">Size: <b>${esc(v.size || 'Regular')}</b></p><div class="sizes" style="--n:${list.length}">${list.map((z) => {
+        const x = best(vs.filter((y) => (y.size || '') === z), (y) => (y.color || '') === (v.color || '')); const on = (v.size || '') === z;
+        return `<button type="button" class="size${on ? ' on' : ''}" aria-pressed="${on}" data-action="opt-pick" data-ctx="${ctx}" data-vid="${esc(x.id)}" ${x.stock > 0 ? '' : 'disabled'}><span class="sz-n">${esc(z || 'Regular')}</span>${x.stock > 0 ? (varied ? `<span class="sz-p">${money(vPrice(p, x))}</span>` : '') : '<span class="sz-p">Sold out</span>'}</button>`;
       }).join('')}</div></div>`;
     }
     if (coloured) { const here = vs.filter((y) => (y.size || '') === (v.size || '')); html += group('Colour', v.color, here.map((x) => pill(x, x === v, x.color || 'Standard', `<i style="background:${esc(x.hex || '#D9C8A9')}"></i>`)).join('')); }
@@ -1340,14 +1339,14 @@
     return hits.sort((a, b) => b[0] - a[0] || a[1].show.localeCompare(b[1].show)).slice(0, 40).map((x) => x[1]);
   }
   const geoLabel = (a) => [a.union, a.upazila, a.district].filter(Boolean).join(', ');
-  const geoFinder = (a) => (window.BD_GEO ? `<div class="geo-find"><input type="hidden" name="union" value="${esc((a && a.union) || '')}"><label for="geoq">Search your union or thana</label><p class="geo-hint" id="geo-hint"><b lang="bn">শুধু ইউনিয়ন অথবা থানার নাম লিখে খুঁজুন</b><span lang="bn">গ্রাম, পাড়া বা রাস্তার নাম এখানে নয়, নিচের ঠিকানার ঘরে লিখুন।</span></p>
-      <span class="geo-in">${ICON.search}<input id="geoq" name="geoq" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" value="${esc(a && a.upazila ? geoLabel(a) : '')}" placeholder="Union or thana name" aria-describedby="geo-hint" role="combobox" aria-expanded="false" aria-controls="geo-list" aria-autocomplete="list"></span>
+  const geoFinder = (a) => (window.BD_GEO ? `<div class="geo-find"><input type="hidden" name="union" value="${esc((a && a.union) || '')}"><label for="geoq">Search your area <span class="geo-br">(Union or Thana)</span></label>
+      <span class="geo-in">${ICON.search}<input id="geoq" name="geoq" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" value="${esc(a && a.upazila ? geoLabel(a) : '')}" placeholder="Union or thana name" role="combobox" aria-expanded="false" aria-controls="geo-list" aria-autocomplete="list"></span>
       <ul id="geo-list" class="geo-list" role="listbox" aria-label="Matching areas" hidden></ul></div>` : '');
   function geoShow(f, q) {
     const ul = f.querySelector('.geo-list'); const inp = f.elements.geoq; if (!ul) return;
     const hits = geoSearch(q); const typed = !!String(q || '').trim();
     ul.hidden = !typed; inp.setAttribute('aria-expanded', String(typed)); inp.removeAttribute('aria-activedescendant');
-    ul.innerHTML = hits.map((r, i) => `<li id="geo-o${i}" role="option" aria-selected="false" data-action="geo-pick" data-v="${esc([r.div, r.dist, r.up, r.area].join('|'))}"><b>${esc(r.show)}${r.bn ? ` <i>${esc(r.bn)}</i>` : ''}</b><small>${r.kind === 'District' ? 'Whole district, then choose the upazila' : `${r.area ? esc(r.up) + ', ' : ''}${esc(r.dist)}${r.div === r.dist ? '' : ', ' + esc(r.div)}`}</small></li>`).join('') || (typed ? `<li class="geo-none">${window.BD_AREAS || !areasLoading ? '<b lang="bn">পাওয়া যায়নি।</b> <span lang="bn">এটা কি গ্রাম বা এলাকার নাম? আপনার ইউনিয়ন অথবা থানার নাম লিখুন। গ্রামের নাম নিচের ঠিকানার ঘরে দিন।</span>' : 'Searching…'}</li>` : '');
+    ul.innerHTML = hits.map((r, i) => `<li id="geo-o${i}" role="option" aria-selected="false" data-action="geo-pick" data-v="${esc([r.div, r.dist, r.up, r.area].join('|'))}"><b>${esc(r.show)}${r.bn ? ` <i>${esc(r.bn)}</i>` : ''}</b><small>${r.kind === 'District' ? 'Whole district, then choose the upazila' : `${r.area ? esc(r.up) + ', ' : ''}${esc(r.dist)}${r.div === r.dist ? '' : ', ' + esc(r.div)}`}</small></li>`).join('') || (typed ? `<li class="geo-none">${window.BD_AREAS || !areasLoading ? 'Not found. Search by union or thana name.' : 'Searching…'}</li>` : '');
     ul.scrollTop = 0;
   }
   function geoPick(f, [div, dist, up, area]) {
