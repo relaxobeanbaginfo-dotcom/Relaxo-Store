@@ -127,7 +127,7 @@
     if (pixelReady === id) { if (here !== loadPixel.last && typeof window.fbq === 'function') { loadPixel.last = here; window.fbq('track', 'PageView'); } return; }
     pixelReady = id; loadPixel.last = here;
     /* Facebook's standard loader */
-    (function (f, b, e, v, n, t, sc) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; sc = b.getElementsByTagName(e)[0]; let done = false; const go = () => { if (done) return; done = true; sc.parentNode.insertBefore(t, sc); }; if (/^#\/(l\/|checkout|order)/.test(location.hash)) go(); else { afterLoad(go, 2500); ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach((x) => f.addEventListener(x, go, { once: true, passive: true })); f.addEventListener('pagehide', go, { once: true }); } })(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+    (function (f, b, e, v, n, t, sc) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; sc = b.getElementsByTagName(e)[0]; let done = false; const go = () => { if (done) return; done = true; sc.parentNode.insertBefore(t, sc); }; if (/^#\/(l\/|checkout|order)/.test(location.hash)) go(); else { afterLoad(go, 4500); ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach((x) => f.addEventListener(x, go, { once: true, passive: true })); f.addEventListener('pagehide', go, { once: true }); } })(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
     window.fbq('init', id);
     window.fbq('track', 'PageView');
   }
@@ -983,7 +983,7 @@
     const sp = priceSpan(p); const was = vWas(p, p.variants.find((v) => vPrice(p, v) === sp.min));
     const off = was ? Math.round((1 - sp.min / was) * 100) : 0;
     return `<article class="card">
-      <a class="card-img" href="#/product/${p.slug}" aria-label="${esc(p.name)}">
+      <a class="card-img" href="#/product/${p.slug}">
         ${productPic(p)}
         <span class="tags" aria-hidden="true">${off ? `<span class="badge">-${off}%</span>` : ''}${p.bestSeller ? '<span class="hot">HOT</span>' : ''}${out ? '<span class="sold">SOLD OUT</span>' : ''}</span>
       </a>
@@ -1047,27 +1047,27 @@
     if (!box) return;
     const track = box.querySelector('.marquee-track');
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let pauseUntil = 0, last = 0, pos = box.scrollLeft;
+    let pauseUntil = 0, last = 0, pos = box.scrollLeft, half = 0, wide = 0, seen = true, set = -1;
+    const measure = () => { half = track.scrollWidth / 2; wide = box.clientWidth; };
     const hold = (ms) => { pauseUntil = performance.now() + ms; };
     ['pointerdown', 'touchstart', 'wheel'].forEach((ev) => box.addEventListener(ev, () => hold(4000), { passive: true }));
-    box.addEventListener('scroll', () => { if (performance.now() < pauseUntil) pos = box.scrollLeft; }, { passive: true });
+    // moved by finger: carry on from there, and jump back one round when the end comes near
+    box.addEventListener('scroll', () => { const x = box.scrollLeft; if (Math.abs(x - set) < 2) return; pos = half && x >= half ? x - half : x; if (pos !== x) { set = pos; box.scrollLeft = pos; } }, { passive: true });
     box.addEventListener('mouseenter', () => hold(1e9));
     box.addEventListener('mouseleave', () => hold(800));
+    if (window.ResizeObserver) new ResizeObserver(measure).observe(track);
+    if (window.IntersectionObserver) new IntersectionObserver((es) => { seen = es[0].isIntersecting; }).observe(box); // rests while it is off the screen
     const step = (t) => {
-      if (!document.body.contains(box)) return;
-      const half = track.scrollWidth / 2;
-      if (half > box.clientWidth) {
-        if (box.scrollLeft >= half) { box.scrollLeft -= half; pos = box.scrollLeft; }
-        if (!reduce && t > pauseUntil && !document.hidden) {
-          pos += Math.min(64, t - (last || t)) * 0.035;
-          if (pos >= half) pos -= half;
-          box.scrollLeft = pos;
-        }
+      if (!box.isConnected) return;
+      if (seen && !reduce && t > pauseUntil && half > wide && !document.hidden) {
+        pos += Math.min(64, t - (last || t)) * 0.035;
+        if (pos >= half) pos -= half;
+        set = pos; box.scrollLeft = pos;
       }
       last = t;
       stripRaf = requestAnimationFrame(step);
     };
-    stripRaf = requestAnimationFrame(step);
+    afterLoad(() => { if (!box.isConnected) return; measure(); stripRaf = requestAnimationFrame(step); }, 600);
   }
 
   /* runs fn once the page has finished loading, plus a short wait */
