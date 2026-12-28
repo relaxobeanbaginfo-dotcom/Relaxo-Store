@@ -16,7 +16,16 @@
   /* The database library (110 KB) is only needed for orders, chat and sign-in, so the store loads it when it is
      first used. Until then `sb` remembers the call and runs it once the library is here. The admin loads it at once. */
   let real = null; let coming = null;
-  const start = () => { if (!real) { real = window.supabase.createClient(cfg.url, cfg.publishableKey, { auth: { persistSession: true, autoRefreshToken: true } }); real.auth.onAuthStateChange(onAuth); } return real; };
+  /* Every database request goes through our own address (/db, see functions/db), because some internet
+     providers cannot reach supabase.co. If that door is not there or is over its daily limit, the request
+     never reached the database, so it is safe to try the direct address instead. */
+  const viaDoor = async (input, init) => {
+    const u = String(input);
+    if (local || typeof input === 'object' && input.url || u.indexOf(cfg.url) !== 0) return fetch(input, init);
+    const r = await fetch(location.origin + '/db' + u.slice(cfg.url.length), init);
+    return r.status === 405 || /text\/html/.test(r.headers.get('content-type') || '') ? fetch(input, init) : r;
+  };
+  const start = () => { if (!real) { real = window.supabase.createClient(cfg.url, cfg.publishableKey, { auth: { persistSession: true, autoRefreshToken: true }, global: { fetch: viaDoor } }); real.auth.onAuthStateChange(onAuth); } return real; };
   const need = () => {
     if (real || window.supabase) return Promise.resolve(start());
     if (!coming) coming = new Promise((ok, no) => { const t = document.createElement('script'); t.src = '/vendor/supabase-2.45.4.js'; t.onload = () => ok(start()); t.onerror = () => { coming = null; t.remove(); no(new Error('Could not connect. Please check your internet and try again.')); }; document.head.appendChild(t); });
@@ -123,7 +132,7 @@
     const early = window.RELAXO_PUB; window.RELAXO_PUB = null;
     if (early) { try { const rows = await early; data = Array.isArray(rows) && rows[0] ? rows[0] : null; if (!data) throw new Error('empty'); } catch (e) { data = null; } }
     if (!data) {
-      const r = await fetch(cfg.url + '/rest/v1/store_docs?select=data&key=eq.public', { headers: hdr });
+      const r = await viaDoor(cfg.url + '/rest/v1/store_docs?select=data&key=eq.public', { headers: hdr });
       if (!r.ok) error = new Error('Shop data: ' + r.status); else { const rows = await r.json(); data = rows[0] || null; }
     }
     if (error) throw error;
@@ -438,7 +447,7 @@
   };
   BE.reviewPhoto = async (path, dataUrl) => { // customers may only add photos to the "reviews" folder (v10_review_photos.sql)
     const blob = await (await fetch(dataUrl)).blob();
-    const r = await fetch(cfg.url + '/storage/v1/object/reviews/' + path, { method: 'POST', headers: Object.assign({ 'Content-Type': 'image/jpeg', 'cache-control': 'max-age=31536000' }, hdr), body: blob });
+    const r = await viaDoor(cfg.url + '/storage/v1/object/reviews/' + path, { method: 'POST', headers: Object.assign({ 'Content-Type': 'image/jpeg', 'cache-control': 'max-age=31536000' }, hdr), body: blob });
     if (!r.ok) throw new Error('The photos could not be sent. Try again, or remove them and send your review.');
   };
   BE.dropReviewPhotos = async (list) => { const all = []; (list || []).forEach((x) => all.push(x, x.replace(/\.jpg$/, '-s.jpg'))); if (all.length) await sb.storage.from('reviews').remove(all); };
@@ -461,9 +470,9 @@
   };
 
   /* ---------- v6: ad landing pages, incomplete checkouts, Facebook, Steadfast ---------- */
-  BE.version = async () => { const r = await fetch(cfg.url + '/rest/v1/rpc/relaxo_version', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, hdr), body: '{}' }); return r.ok ? Number(await r.json()) || 0 : 0; };
+  BE.version = async () => { const r = await viaDoor(cfg.url + '/rest/v1/rpc/relaxo_version', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, hdr), body: '{}' }); return r.ok ? Number(await r.json()) || 0 : 0; };
   BE.saveDraft = async (session, phone, name, data) => { const { error } = await sb.rpc('save_draft', { p_session: session, p_phone: phone, p_name: name, p_data: data }); if (error) throw new Error(errText(error)); };
-  BE.visitPing = (p, leaving) => { try { const c = window.RELAXO_SUPABASE; fetch(c.url + '/rest/v1/rpc/visit_ping', { method: 'POST', keepalive: !!leaving, headers: { apikey: c.publishableKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ p }) }).catch(() => {}); } catch (e) { /* never disturb the shop */ } };
+  BE.visitPing = (p, leaving) => { try { const c = window.RELAXO_SUPABASE; viaDoor(c.url + '/rest/v1/rpc/visit_ping', { method: 'POST', keepalive: !!leaving, headers: { apikey: c.publishableKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ p }) }).catch(() => {}); } catch (e) { /* never disturb the shop */ } };
   BE.visitReport = async (from, to) => { const { data, error } = await sb.rpc('visit_report', { p_from: from, p_to: to }); if (error) throw new Error(/Could not find the function|does not exist|schema cache/i.test(errText(error)) ? 'NEEDS_V9' : errText(error)); return data; };
   BE.landingView = async (slug) => { await sb.rpc('landing_view', { p_slug: slug }); };
   BE.drafts = async () => {

@@ -10,15 +10,14 @@
 <link rel="manifest" href="/admin-manifest.json">
 <link rel="icon" href="/icons/mark.png" type="image/png">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
-<link rel="preconnect" href="https://hnjbirlzgmnefpuxrlan.supabase.co" crossorigin>
 <link rel="preload" href="/fonts/poppins-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/poppins-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/styles.css?v=41">
+<link rel="stylesheet" href="/styles.css?v=42">
 <script>
 /* Start loading the shop data straight away, while the other files download. */
 (function () {
   if (location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;
-  var u = 'https://hnjbirlzgmnefpuxrlan.supabase.co', k = 'sb_publishable_2EdTl0q4hO4tqxAAWW7SBQ_Pk8uW-P2';
+  var u = location.origin + '/db', k = 'sb_publishable_2EdTl0q4hO4tqxAAWW7SBQ_Pk8uW-P2';
   try { window.RELAXO_PUB = fetch(u + '/rest/v1/store_docs?select=data&key=eq.public', { headers: { apikey: k, Authorization: 'Bearer ' + k } }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); window.RELAXO_PUB.catch(function () {}); } catch (e) { /* the app loads it later */ }
 })();
 </script>
@@ -32,12 +31,12 @@
 <div id="chat"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script defer src="/vendor/supabase-2.45.4.js"></script>
-<script defer src="/supabase-config.js?v=41"></script>
-<script defer src="/backend.js?v=41"></script>
-<script defer src="/bd-geo.js?v=41"></script>
-<script defer src="/data.js?v=41"></script>
-<script defer src="/app.js?v=41"></script>
-<script defer src="/admin-growth.js?v=41"></script>
-<script defer src="/admin.js?v=41"></script>
+<script defer src="/supabase-config.js?v=42"></script>
+<script defer src="/backend.js?v=42"></script>
+<script defer src="/bd-geo.js?v=42"></script>
+<script defer src="/data.js?v=42"></script>
+<script defer src="/app.js?v=42"></script>
+<script defer src="/admin-growth.js?v=42"></script>
+<script defer src="/admin.js?v=42"></script>
 </body>
 </html>
