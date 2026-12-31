@@ -1861,7 +1861,7 @@ Sample refill, refills, 390, 25</textarea></label>
       const p = S().products.find((x) => x.variants.includes(v));
       const unit = RL.vPrice(p, v);
       v.stock -= qty;
-      const id = 'RB' + (1000 + S().orders.length + 1);
+      const id = 'SC' + Date.now().toString(36).toUpperCase(); // shop counter numbers never meet the online numbers (RB…)
       S().orders.unshift({
         id, createdAt: today(), channel: 'POS', customer: { name: 'Walk-in customer', phone: '', email: '', zone: '', address: '' },
         delivery: 'In store', pickupPoint: null, items: [{ productId: p.id, variantId: v.id, name: p.name, label: v.label, size: v.size || '', color: v.color || '', qty, unit }],

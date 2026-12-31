@@ -1,0 +1,22 @@
+name: Copy new shop photos
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: photos
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: node tools/photos.mjs
+      - run: |
+          git add -A p photos.js
+          git diff --cached --quiet && exit 0
+          git -c user.name="Relaxo photos" -c user.email="photos@users.noreply.github.com" commit -m "New shop photos"
+          git push

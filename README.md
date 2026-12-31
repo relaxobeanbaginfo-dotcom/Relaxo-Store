@@ -194,3 +194,10 @@ Open **Staff admin** (link in the store footer, or add `#/admin` to the address)
 - `app.js`, `styles.css`, `backend.js`, `data.js`, `bd-geo.js` and `bd-areas.js` are kept by browsers for a year. After changing one, publish it first, then raise `?v=NN` in `index.html`, `admin.html`, `app.js` and `sw.js` in a second push. This way nobody keeps an old file under the new number.
 - Photos added in the admin are saved in two sizes (`name.w.webp` and `name.w-s.webp`).
 - Review photos need `supabase/v10_review_photos.sql`.
+
+## Busy days on the free plan (v43)
+
+- Cloudflare's free plan allows 100,000 counted requests a day. Only `/`, `/l/...`, `/db/...` and `/img/...` count. Files and `/p/` photos are free and without a limit. A normal visit uses about 4, so roughly 25,000 visits a day.
+- `tools/photos.mjs` copies shop photos to `/p/` and lists them in `photos.js`. GitHub runs it twice an hour (`.github/workflows/photos.yml`). New photos show through `/img/` until then. If GitHub pauses the schedule after 60 quiet days, open Actions and enable it again.
+- Over the limit, the store opens without the functions and talks to Supabase directly (needs "Fail open" in Cloudflare → relaxo-store → Settings → Runtime).
+- Run `supabase/v12_more_visitors.sql` once.
