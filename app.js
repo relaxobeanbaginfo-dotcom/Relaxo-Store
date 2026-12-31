@@ -146,7 +146,7 @@
 
   /* ---------- visit counting for the visitor report: a random ID, no name, number or IP address ---------- */
   const visit = (() => {
-    const KV = 'relaxo-visit', KW = 'relaxo-visitor'; let v = null, on = false, seen = Date.now(), sent = '', lastPage = '';
+    const KV = 'relaxo-visit', KW = 'relaxo-visitor'; let v = null, on = false, seen = Date.now(), sent = '', sentAt = 0, lastPage = '';
     const rid = () => { let t = ''; const a = new Uint8Array(12); (window.crypto || { getRandomValues: (x) => x.forEach((_, i) => { x[i] = Math.random() * 256; }) }).getRandomValues(a); a.forEach((b) => { t += (b % 36).toString(36); }); return Date.now().toString(36) + t; };
     function from() {
       const q = new URLSearchParams(location.search), hq = hashParams(); const g = (k) => (q.get(k) || hq.get(k) || '').trim();
@@ -163,7 +163,7 @@
       if (!on || !BE || !BE.visitPing || serverV < 9) return;
       const dr = (() => { try { return sessionStorage.getItem('relaxo-draft') || ''; } catch (e) { return ''; } })();
       const body = { id: v.id, visitor: v.who, src: v.src, campaign: v.camp, device: v.dev, entry: v.entry, secs: v.secs, pages: v.pages, products: v.prods.length, cart: v.cart, checkout: v.checkout, draft: v.checkout ? (v.draft = v.draft || dr) || null : null, order: v.order };
-      const key = JSON.stringify(body); if (key === sent) return; sent = key; BE.visitPing(body, leaving);
+      const key = JSON.stringify(Object.assign({}, body, { secs: 0 })); if (key === sent && body.secs - sentAt < 5) return; sent = key; sentAt = body.secs; BE.visitPing(body, leaving);
     }
     function start() {
       let staff = false; try { staff = localStorage.getItem('relaxo-staff') === '1'; } catch (e) { /* ignore */ }
@@ -174,7 +174,7 @@
       if (!v || Date.now() - v.at > 18e5 || (f.tagged && (f.kind !== v.src || f.camp !== v.camp))) v = { id: rid(), who, src: f.kind, camp: f.camp, dev: window.innerWidth < 761 ? 'phone' : 'computer', entry: (location.hash || '#/').split('?')[0].slice(1, 81), secs: 0, pages: 0, prods: [], cart: false, checkout: false, order: null, at: Date.now() };
       on = true; page();
       ['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach((n) => window.addEventListener(n, () => { seen = Date.now(); }, { passive: true }));
-      setInterval(() => { if (document.hidden || Date.now() - seen > 60000) return; v.secs++; v.at = Date.now(); if (v.secs % 5 === 0) keep(); if (v.secs === 3 || v.secs % 30 === 0) send(); }, 1000); // counts only while the page is in use
+      setInterval(() => { if (document.hidden || Date.now() - seen > 60000) return; v.secs++; v.at = Date.now(); if (v.secs % 5 === 0) keep(); if (v.secs === 5 || v.secs === 60 || v.secs % 300 === 0) send(); }, 1000); // counts only while the page is in use
       document.addEventListener('visibilitychange', () => { if (document.hidden) { keep(); send(true); } else seen = Date.now(); });
       window.addEventListener('pagehide', () => { keep(); send(true); });
     }
@@ -568,6 +568,14 @@
     box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake');
   }
   const orderItem = (x) => { const it = { productId: x.p.id, variantId: x.v.id, name: x.p.name, label: x.v.label, qty: x.l.qty, unit: x.unit }; if (x.v.size) it.size = x.v.size; if (x.v.color) it.color = x.v.color; const im = (x.p.images || [])[0]; if (im && /^https:/.test(im)) it.image = im; return it; };
+  /* the same order sent twice (lost connection, double tap) keeps one key, and the server saves it once */
+  function onceKey(payload) {
+    const sig = JSON.stringify([payload.items, payload.customer, payload.payment, payload.manualPay && payload.manualPay.trxId, payload.total]);
+    try { const o = JSON.parse(sessionStorage.getItem('relaxo-once') || 'null'); if (o && o.sig === sig) return o.key; } catch (e) { /* new key */ }
+    const r = new Uint8Array(12); crypto.getRandomValues(r); const key = Date.now().toString(36) + [...r].map((n) => (n % 36).toString(36)).join('');
+    try { sessionStorage.setItem('relaxo-once', JSON.stringify({ sig, key })); } catch (e) { /* ignore */ }
+    return key;
+  }
   function placeOrder(f, pay) {
     const fd = new FormData(f);
     const o = readCheckoutOpts(f);
@@ -682,7 +690,9 @@
     if (extra.landing && serverV >= 6) payload.landing = extra.landing;
     if (serverV >= 6) { payload.fb = extra.fb; if (extra.draftSession) payload.draftSession = extra.draftSession; }
     try {
+      payload.onceKey = onceKey(payload);
       const order = await BE.placeOrder(payload);
+      try { sessionStorage.removeItem('relaxo-once'); } catch (e) { /* ignore */ }
       order.customer = payload.customer;
       state.orders = state.orders.filter((x) => x.id !== order.id);
       state.orders.unshift(order);
@@ -963,13 +973,15 @@
   /* Shop photos come through /img/ on our own address (kept by the browser for a year). Photos named
      "….w.webp" or "….w.jpg" also have a small copy "….w-s.webp", which phones get for small boxes. */
   const MEDIA = /^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/(media|reviews)\//;
-  const imgUrl = (src) => (ON_SITE && MEDIA.test(src || '') ? String(src).replace(/^https:\/\/[^/]+\/storage\/v1\/object\/public\//, '/img/') : String(src || ''));
+  const FIXED = new Set(window.RELAXO_PHOTOS || []); // photos that are fixed files under /p/: free and without a daily limit (tools/photos.mjs)
+  const imgUrl = (src) => { if (!ON_SITE || !MEDIA.test(src || '')) return String(src || ''); const p = String(src).replace(/^https:\/\/[^/]+\/storage\/v1\/object\/public\//, ''); return p.startsWith('media/') && FIXED.has(p.slice(6)) ? '/p/' + p.slice(6) : '/img/' + p; };
   const SMALL = /\.w\.(webp|jpg)$/;
   const smallUrl = (src) => imgUrl(SMALL.test(src || '') ? String(src).replace(SMALL, '.w-s.$1') : src);
   const srcset = (src, small, big) => (SMALL.test(src || '') ? ` srcset="${esc(smallUrl(src))} ${small}w, ${esc(imgUrl(src))} ${big}w"` : '');
   const photo = (src, alt, sizes) => `<img class="photo" src="${esc(imgUrl(src))}"${srcset(src, 450, 900)} sizes="${sizes || '(max-width: 760px) 46vw, 290px'}" alt="${esc(alt)}" loading="lazy" decoding="async">`;
-  document.addEventListener('error', (e) => { // if /img/ ever fails, load the photo straight from storage
-    const t = e.target; if (!t || t.tagName !== 'IMG' || t.dataset.retry || !/\/img\//.test(t.currentSrc || t.src)) return;
+  document.addEventListener('error', (e) => { // if a photo fails: first try /img/, then straight from storage
+    const t = e.target; if (!t || t.tagName !== 'IMG' || t.dataset.retry || !/^\/(img|p)\//.test(new URL(t.currentSrc || t.src, location.href).pathname)) return;
+    const at = new URL(t.src, location.href); if (at.pathname.startsWith('/p/')) { t.removeAttribute('srcset'); t.src = '/img/media/' + at.pathname.slice(3); return; }
     const base = (window.RELAXO_SUPABASE || {}).url; if (!base) return; t.dataset.retry = '1'; const p = new URL(t.src).pathname.replace(/^\/img\//, ''); t.removeAttribute('srcset'); t.src = base + '/storage/v1/object/public/' + p;
   }, true);
   const PDP_SIZES = '(max-width: 760px) 94vw, 600px';
@@ -1373,7 +1385,7 @@
   let areasLoading = null;
   function loadAreas() {
     if (window.BD_AREAS) return Promise.resolve();
-    if (!areasLoading) areasLoading = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/bd-areas.js?v=42'; sc.onload = res; sc.onerror = () => { areasLoading = null; sc.remove(); rej(new Error('areas')); }; document.head.appendChild(sc); });
+    if (!areasLoading) areasLoading = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/bd-areas.js?v=43'; sc.onload = res; sc.onerror = () => { areasLoading = null; sc.remove(); rej(new Error('areas')); }; document.head.appendChild(sc); });
     return areasLoading;
   }
   function geoIndex() {
@@ -2699,16 +2711,19 @@
     captureSource();
     if (BE) {
       // Show the shop at once from what this phone saved last time; refresh from the server in the background.
-      let inline = null; // the shop data that came inside the page itself (functions/index.js)
-      try { const t = document.getElementById('shop-data'); if (t) inline = JSON.parse(t.textContent); } catch (e) { inline = null; }
+      let inline = null, age = 1e9, ver = 0; // the shop data that came inside the page itself (functions/index.js)
+      try { const t = document.getElementById('shop-data'); if (t) { inline = JSON.parse(t.textContent); age = Number(t.dataset.age) || 0; ver = Number(t.dataset.v) || 0; } } catch (e) { inline = null; }
       if (inline && inline.products) { BE.usePublic(state, inline); migrate(state); } else inline = null;
       const cached = !!state.fromServer && (location.hash || '').indexOf('#/admin') !== 0;
       if (cached) { render(); bootShown = true; } else skeleton();
       try { serverV = Number(localStorage.getItem('relaxo-serverv')) || 0; } catch (e) { serverV = 0; }
-      if (BE.version) BE.version().then((v) => { serverV = v; try { localStorage.setItem('relaxo-serverv', String(v)); } catch (e) { /* ignore */ } }).catch(() => {});
+      const know = (v) => { serverV = v; try { localStorage.setItem('relaxo-serverv', String(v)); } catch (e) { /* ignore */ } };
+      if (inline && ver) know(ver); else if (BE.version) BE.version().then(know).catch(() => {});
       const before = cached ? JSON.stringify([state.products, state.site, state.categories, state.settings, state.landings, state.coupons]) : '';
-      if (inline && /^(#\/?(\?.*)?)?$/.test(location.hash)) await new Promise((r) => afterLoad(r, 1500));
-      try { await BE.loadPublic(state); } catch (e) { console.warn('Could not load the shop data', e); }
+      let staff = false; try { staff = localStorage.getItem('relaxo-staff') === '1'; } catch (e) { /* ignore */ }
+      const fresh = inline && age < 60 && !staff; // under a minute old: no need to ask again (the server checks every order anyway)
+      if (inline && !fresh && /^(#\/?(\?.*)?)?$/.test(location.hash)) await new Promise((r) => afterLoad(r, 1500));
+      if (!fresh) try { await BE.loadPublic(state); } catch (e) { console.warn('Could not load the shop data', e); }
       migrate(state);
       try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
       if (cached) {
